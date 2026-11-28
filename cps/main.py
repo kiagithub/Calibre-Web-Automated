@@ -32,7 +32,6 @@ def main():
     from .tasks_status import tasks
     from .error_handler import init_errorhandler
     from .remotelogin import remotelogin
-    from .progress_syncing.protocols.kosync import kosync
     from .duplicates import duplicates
     from .movie_library.routes import movies
     from .external_books.routes import external_books
@@ -40,22 +39,7 @@ def main():
     from .wishlist.routes import wishlist
     from .media_api.routes import media_api
     from .kindle_usb.routes import kindle_usb
-    try:
-        from .kobo import kobo, get_kobo_activated
-        from .kobo_auth import kobo_auth
-        from .readingservices import readingservices_api_v3, readingservices_userstorage
-        from flask_limiter.util import get_remote_address
-        kobo_available = get_kobo_activated()
-    except (ImportError, AttributeError):  # Catch also error for not installed flask-WTF (missing csrf decorator)
-        kobo_available = False
-        kobo = kobo_auth = get_remote_address = None
-
-    try:
-        from .oauth_bb import oauth
-        oauth_available = True
-    except ImportError:
-        oauth_available = False
-        oauth = None
+    from .spa.routes import spa
 
     from . import web_server
     init_errorhandler()
@@ -73,12 +57,13 @@ def main():
     app.register_blueprint(profile_pictures)
     app.register_blueprint(cwa_internal)
 
-    # Stock CW
+    # Core + Home Library Blueprints
     app.register_blueprint(search)
     app.register_blueprint(tasks)
     app.register_blueprint(web)
     app.register_blueprint(opds)
-    limiter.limit("3/minute", key_func=request_username)(opds)
+    if limiter is not None:
+        limiter.limit("3/minute", key_func=request_username)(opds)
     app.register_blueprint(jinjia)
     app.register_blueprint(about)
     app.register_blueprint(shelf)
@@ -87,7 +72,6 @@ def main():
     app.register_blueprint(meta)
     app.register_blueprint(gdrive)
     app.register_blueprint(editbook)
-    app.register_blueprint(kosync)
     app.register_blueprint(duplicates)
     app.register_blueprint(movies)
     app.register_blueprint(external_books)
@@ -95,16 +79,9 @@ def main():
     app.register_blueprint(wishlist)
     app.register_blueprint(media_api)
     app.register_blueprint(kindle_usb)
+    app.register_blueprint(spa)
 
     from .media.links import library_links
     app.context_processor(lambda: {"library_links": library_links()})
-    if kobo_available:
-        app.register_blueprint(kobo)
-        app.register_blueprint(kobo_auth)
-        limiter.limit("3/minute", key_func=get_remote_address)(kobo)
-        app.register_blueprint(readingservices_api_v3)
-        app.register_blueprint(readingservices_userstorage)
-    if oauth_available:
-        app.register_blueprint(oauth)
     success = web_server.start()
     sys.exit(0 if success else 1)

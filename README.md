@@ -9,11 +9,13 @@
 ![GitHub commits since latest release](https://img.shields.io/github/commits-since/crocodilestick/calibre-web-automated/latest)
 ![OAuth 2.0 + OIDC](https://img.shields.io/badge/OAuth-2.0%20%2B%20OIDC-blue?style=flat&logo=oauth)
 
-## Home Library: books + physical movies
+## GhoLib 👻: Physical & Digital Books, Movies, and Kindle USB
 
-This working copy extends CWA with a **physical movie collection** while preserving the existing book library and Calibre automation. It includes a responsive movie grid and detail pages, per-copy format/location/edition/barcode/condition fields, manual CRUD, custom posters, and TMDB search/import/refresh.
+This branch (`kia-revamp`) evolves the project into **GhoLib 👻** — a fast, modernized React + Vite + Tailwind SPA backed by multi-threaded Gunicorn, cached WebP thumbnails, async Kindle USB/MTP sync, and a hardened Docker build.
 
-See **[Home Library setup and movie usage](HOME_LIBRARY.md)** for the local Docker Compose setup and TMDB configuration.
+- **[GhoLib 20-Item Roadmap & Security Audit](GHOLIB_ROADMAP.md)** — prioritized improvements for hybrid physical/digital book & movie collectors + Docker/code security audit.
+- **[Revamp Architecture Plan](REVAMP_PLAN.md)** — UI, Docker, and pruning architecture for `kia-revamp`.
+- **[Home Library Setup & Usage](HOME_LIBRARY.md)** — local Docker Compose, TMDB, and macOS Kindle USB/MTP bridge instructions.
 
 # Supporting the Project ❤️
 

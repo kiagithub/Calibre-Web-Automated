@@ -27,37 +27,38 @@ SEND_TARGET_FORMATS = ("azw3", "mobi", "pdf", "original")
 IMPORT_TARGET_FORMATS = ("original", "epub", "azw3", "mobi", "pdf")
 SOURCE_FORMAT_PRIORITY = ("epub", "azw3", "mobi", "kfx", "pdf", "fb2", "docx", "rtf", "txt")
 KFX_CATALOG_ONLY_FORMATS = {"kfx", "azw4", "pobi"}
-ASIN_FILENAME_RE = re.compile(r"(?:_|^)(B0[A-Z0-9]{8})(?:\.|$)", re.IGNORECASE)
+ASIN_FILENAME_RE = re.compile(r"(?:[_\s\-.]|^)(B0[A-Z0-9]{8})(?:\.|$|\s)", re.IGNORECASE)
 
 
 def extract_asin_from_filename(path_or_name: str) -> str:
-    """Extract an Amazon ASIN (e.g. B08THH7R49) from a Kindle filename if present."""
+    """Extract an Amazon ASIN (e.g. B08THH7R49) from a Kindle filename or title if present."""
     base = os.path.basename((path_or_name or "").replace("\\", "/"))
     match = ASIN_FILENAME_RE.search(base)
     return match.group(1).upper() if match else ""
 
 
 def clean_kindle_title(raw_title: str, path_or_name: str = "") -> str:
-    """Strip trailing _ASIN suffixes from raw Kindle filenames when used as titles."""
+    """Strip trailing ASIN suffixes (underscore, space, or dash separated) from Kindle titles."""
     title = (raw_title or "").strip()
     if not title and path_or_name:
         title = os.path.splitext(os.path.basename(path_or_name.replace("\\", "/")))[0]
-    title = re.sub(r"_B0[A-Z0-9]{8}$", "", title, flags=re.IGNORECASE).strip()
+    title = re.sub(r"[_\s\-.]+B0[A-Z0-9]{8}$", "", title, flags=re.IGNORECASE).strip()
     return title or "Untitled Kindle Book"
 
 
 def search_core_title(raw_title: str) -> str:
-    """Strip long Kindle marketing subtitles/parentheticals for accurate metadata search."""
+    """Strip Kindle marketing subtitles, double-space subtitles, parentheticals, and ASINs."""
     title = clean_kindle_title(raw_title)
-    # Remove trailing parentheticals like "(Pulitzer Prize Winner)" or "(A Novel)"
-    title = re.sub(r"\s*\([^)]*\)\s*$", "", title).strip()
-    # Keep text before a long subtitle separator (":" or " - " or "_ ")
-    for sep in (":", "_ ", " - "):
+    # Remove parentheticals like "(Pulitzer Prize Winner)" or "(A Novel)"
+    title = re.sub(r"\s*\([^)]*\)", "", title).strip()
+    # Keep text before subtitle separators (":", "_ ", " - ", or Kindle's double-space "  ")
+    for sep in (":", "_ ", " - ", "  "):
         if sep in title:
             head = title.split(sep, 1)[0].strip()
             if len(head) >= 3:
                 title = head
                 break
+    title = re.sub(r"\s+", " ", title).strip()
     return title or clean_kindle_title(raw_title)
 
 
@@ -619,17 +620,27 @@ def fetch_online_metadata_and_cover(
             providers = list(search_metadata.cl)[:4]
 
         candidates: list[Any] = []
+        search_queries: list[str] = [query]
+        core_words = core.split()
+        if first_author and core != query:
+            search_queries.append(core)
+        if len(core_words) > 3:
+            search_queries.append(" ".join(core_words[:3]))
+
         if providers:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(providers), 6)) as pool:
-                futures = [pool.submit(p.search, query, "", "en") for p in providers]
-                done, _ = concurrent.futures.wait(futures, timeout=timeout)
-                for fut in done:
-                    try:
-                        res = fut.result()
-                        if res:
-                            candidates.extend(res[:5])
-                    except Exception:
-                        continue
+            for q_try in search_queries:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(providers), 6)) as pool:
+                    futures = [pool.submit(p.search, q_try, "", "en") for p in providers]
+                    done, _ = concurrent.futures.wait(futures, timeout=timeout)
+                    for fut in done:
+                        try:
+                            res = fut.result()
+                            if res:
+                                candidates.extend(res[:5])
+                        except Exception:
+                            continue
+                if candidates:
+                    break
 
         if candidates:
             ranked = sorted(
@@ -675,6 +686,20 @@ def fetch_online_metadata_and_cover(
             )
             opf_path.write_text(opf_xml, encoding="utf-8")
             saved_cover = _try_download_any_cover(cover_urls, cover_path, timeout=timeout)
+            # If online providers returned metadata but cover failed, try Calibre's fetch-ebook-metadata for cover only
+            if saved_cover is None:
+                binary = resolve_calibre_binary("fetch-ebook-metadata", fetcher_path)
+                if binary:
+                    cov_cmd = [binary, "--title", (getattr(best, "title", "") or core), "--cover", str(cover_path), "--timeout", "8"]
+                    best_authors = getattr(best, "authors", None) or author_list
+                    if best_authors:
+                        cov_cmd.extend(["--authors", str(best_authors[0])])
+                    try:
+                        subprocess.run(cov_cmd, capture_output=True, text=True, timeout=12, check=False)
+                        if cover_path.is_file() and cover_path.stat().st_size > 500:
+                            saved_cover = cover_path
+                    except (subprocess.TimeoutExpired, OSError):
+                        pass
             resolved_title = (getattr(best, "title", "") or core).strip()
             return opf_path, saved_cover, resolved_title
     except Exception as exc:

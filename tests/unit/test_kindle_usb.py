@@ -303,6 +303,9 @@ def test_search_core_title_and_opf_generation():
     assert search_core_title(
         "Founding Brothers_ The Revolutionary Generation (Pulitzer Prize Winner)_B000FBJF32"
     ) == "Founding Brothers"
+    assert search_core_title(
+        "Founding Brothers  The Revolutionary Generation (Pulitzer Prize Winner) B000FBJF32"
+    ) == "Founding Brothers"
     assert normalize_pubdate("1996") == "1996-01-01"
     assert normalize_pubdate("1996-5") == "1996-05-01"
     assert normalize_pubdate("1983-06-01") == "1983-06-01"

@@ -11,7 +11,6 @@ README.md
 LICENSE
 Dockerfile
 .dockerignore
-build.sh
 .history
 docker-compose.yml.dev
 changelogs
@@ -24,6 +23,11 @@ wiki_images
 data/
 compose.home-library.yml
 HOME_LIBRARY.md
+SHELFMARK_PLAN.md
+REVAMP_PLAN.md
+tools/
+frontend/node_modules
+frontend/dist
 
 # Test infrastructure (not needed in production image)
 tests/
@@ -32,3 +36,7 @@ requirements-dev.txt
 TEST*.md
 TESTING*.md
 .pytest_cache/
+.ruff_cache/
+__pycache__/
+*.pyc
+.DS_Store

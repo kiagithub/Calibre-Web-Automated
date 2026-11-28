@@ -65,7 +65,7 @@ class CliParameter(object):
                                                             'in advance and exits Calibre-Web Automated')
         parser.add_argument('-r', action='store_true', help='Enable public database reconnect '
                                                             'route under /reconnect')
-        args = parser.parse_args()
+        args, _ = parser.parse_known_args()
 
         self.logpath = args.o or ""
         self.settings_path = args.p or os.path.join(_CONFIG_DIR, DEFAULT_SETTINGS_FILE)

@@ -34,5 +34,12 @@ services:
       - ./data/ingest:/cwa-book-ingest
       - ./data/calibre-library:/calibre-library
     ports:
-      - "${LIBRARY_PORT:-8083}:8083"
+      - "${LIBRARY_BIND_HOST:-0.0.0.0}:${LIBRARY_PORT:-8083}:8083"
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped

@@ -1009,6 +1009,10 @@ def health_check():
 @web.route("/")
 @login_required_if_no_ano
 def index():
+    from .spa.routes import spa_is_built
+    if current_user.is_authenticated and spa_is_built() and request.args.get("classic") != "1":
+        return redirect("/app/")
+
     if current_user.is_authenticated and current_user.role_admin():
         arch_warning = helper.check_architecture()
         if arch_warning:

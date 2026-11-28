@@ -5,4 +5,14 @@ export CALIBRE_DBPATH=/config
 
 exec \
     s6-notifyoncheck -d -n 300 -w 1000 -c "nc -z localhost ${CWA_PORT_OVERRIDE:-8083}" \
-        cd /app/calibre-web-automated s6-setuidgid abc python3 /app/calibre-web-automated/cps.py
+        s6-setuidgid abc \
+        /lsiopy/bin/gunicorn \
+            --chdir /app/calibre-web-automated \
+            --bind "0.0.0.0:${CWA_PORT_OVERRIDE:-8083}" \
+            --workers 1 \
+            --threads 8 \
+            --worker-class gthread \
+            --timeout 180 \
+            --graceful-timeout 30 \
+            --keep-alive 5 \
+            cps.wsgi:application
