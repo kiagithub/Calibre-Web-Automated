@@ -20,6 +20,7 @@ export function KindlePage({ onJobsUpdated }: { onJobsUpdated: () => void }) {
   const [statusLog, setStatusLog] = useState<{ ts: string; level: "info" | "ok" | "warn"; text: string }[]>([]);
   const [deviceFilter, setDeviceFilter] = useState("");
   const [libFilter, setLibFilter] = useState("");
+  const [selectedPaths, setSelectedPaths] = useState<Record<string, boolean>>({});
   const [sendFormats, setSendFormats] = useState<Record<number, string>>({});
   const [importFormats, setImportFormats] = useState<Record<string, string>>({});
 
@@ -89,6 +90,36 @@ export function KindlePage({ onJobsUpdated }: { onJobsUpdated: () => void }) {
     setData((prev) => (prev ? { ...prev, jobs: [res.job, ...prev.jobs] } : prev));
     onJobsUpdated();
   };
+
+  const handleBulkImport = async () => {
+    const chosen = (data?.device_books || []).filter((b) => selectedPaths[b.path || b.lpath]);
+    if (chosen.length === 0) return;
+    appendLog("info", `Queuing bulk import of ${chosen.length} book(s) from Kindle...`);
+    const res = await apiPost<{ jobs: KindleJob[]; queued: number }>("/api/v2/kindle/import-bulk", {
+      books: chosen.map((item) => ({
+        path: item.path || item.lpath,
+        title: item.clean_title || item.title,
+        authors: item.authors,
+        convert_to: importFormats[item.path] || "original",
+      })),
+    });
+    setSelectedPaths({});
+    setData((prev) => (prev ? { ...prev, jobs: [...res.jobs, ...prev.jobs] } : prev));
+    appendLog("ok", `Queued ${res.queued} book(s) for background download & metadata enrichment.`);
+    onJobsUpdated();
+  };
+
+  const handleSelectAllMissing = () => {
+    const next: Record<string, boolean> = {};
+    for (const item of filteredDeviceBooks) {
+      if (!item.in_library) {
+        next[item.path || item.lpath] = true;
+      }
+    }
+    setSelectedPaths(next);
+  };
+
+  const selectedCount = Object.values(selectedPaths).filter(Boolean).length;
 
   const handleSend = async (bookId: number) => {
     const format = sendFormats[bookId] || "azw3";
@@ -292,7 +323,25 @@ export function KindlePage({ onJobsUpdated }: { onJobsUpdated: () => void }) {
       {data?.connected && (
         <div className="rounded-lg bg-slate-900/70 border border-slate-800/80 overflow-hidden">
           <div className="p-3 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-white">Books on Kindle ({filteredDeviceBooks.length})</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-bold text-white">Books on Kindle ({filteredDeviceBooks.length})</h2>
+              <button
+                type="button"
+                onClick={handleSelectAllMissing}
+                className="inline-flex items-center justify-center h-7 px-2.5 rounded-md bg-[#101928] hover:bg-slate-800 text-slate-200 text-[11px] font-medium leading-none border border-slate-700/70"
+              >
+                Select All Missing
+              </button>
+              {selectedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleBulkImport}
+                  className="inline-flex items-center justify-center gap-1.5 h-7 px-3 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-semibold leading-none"
+                >
+                  <Download className="w-3 h-3 shrink-0" /> Import Selected ({selectedCount})
+                </button>
+              )}
+            </div>
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
@@ -309,6 +358,7 @@ export function KindlePage({ onJobsUpdated }: { onJobsUpdated: () => void }) {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-950/60 text-slate-400 uppercase text-[10px]">
                 <tr>
+                  <th className="px-3 py-2 w-8"></th>
                   <th className="px-3 py-2">Title</th>
                   <th className="px-3 py-2">Authors</th>
                   <th className="px-3 py-2">Format</th>
@@ -318,8 +368,21 @@ export function KindlePage({ onJobsUpdated }: { onJobsUpdated: () => void }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70">
-                {filteredDeviceBooks.map((item) => (
-                  <tr key={item.path || item.lpath} className="hover:bg-slate-800/35">
+                {filteredDeviceBooks.map((item) => {
+                  const key = item.path || item.lpath;
+                  return (
+                  <tr key={key} className="hover:bg-slate-800/35">
+                    <td className="px-3 py-2">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedPaths[key])}
+                        onChange={(e) =>
+                          setSelectedPaths((prev) => ({ ...prev, [key]: e.target.checked }))
+                        }
+                        className="accent-amber-400"
+                        aria-label={`Select ${item.clean_title || item.title}`}
+                      />
+                    </td>
                     <td className="px-3 py-2 font-medium text-slate-100 max-w-xs truncate">
                       {item.clean_title || item.title}
                     </td>
@@ -382,7 +445,8 @@ export function KindlePage({ onJobsUpdated }: { onJobsUpdated: () => void }) {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

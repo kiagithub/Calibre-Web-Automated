@@ -31,6 +31,8 @@ from .movie_library import models as movie_models
 from .external_books import models as external_book_models
 from .wishlist import models as wishlist_models
 from .media_api import models as media_api_models
+from .kindle_usb import highlights_model as kindle_highlights_models
+from .spa import models as spa_models
 
 try:
     from flask_limiter import Limiter

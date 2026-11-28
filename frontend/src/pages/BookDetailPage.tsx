@@ -1,7 +1,22 @@
-import { ArrowLeft, BookOpen, Download, Edit3, Send, Star, Tablet } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  ArrowLeft,
+  BookOpen,
+  Download,
+  Edit3,
+  ExternalLink,
+  Layers,
+  Loader2,
+  Mail,
+  Quote,
+  RefreshCw,
+  Send,
+  Star,
+  Tablet,
+} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { apiGet, apiPost } from "../api";
+import { apiGet, apiPost, type BookHighlight, type MeResponse } from "../api";
+import { AddEditBookModal } from "../components/AddEditBookModal";
 import { useCoverAccent } from "../hooks/useCoverAccent";
 
 interface BookDetail {
@@ -9,6 +24,7 @@ interface BookDetail {
   source: "calibre" | "personal";
   title: string;
   authors: string[];
+  media_type?: string;
   description: string;
   publisher: string;
   pubdate: string;
@@ -18,45 +34,118 @@ interface BookDetail {
   rating: number | null;
   cover_url: string | null;
   edit_url: string;
+  status: string;
+  progress_pct: number;
+  finished_at?: string;
   formats?: {
     format: string;
     size_display: string;
     download_url: string;
     read_url: string | null;
   }[];
-  identifiers?: { type: string; val: string }[];
+  other_editions?: { id: number; source: string; title: string; formats: string[]; location: string }[];
+  play_links?: { name: string; url: string }[];
   location?: string;
+  condition?: string;
+  isbn_13?: string;
+  asin?: string;
   notes?: string;
 }
 
+const BOOK_STATUS_OPTS = [
+  { id: "unread", label: "Unread" },
+  { id: "reading", label: "Reading" },
+  { id: "finished", label: "Finished" },
+  { id: "dnf", label: "DNF" },
+];
+
 export function BookDetailPage({
+  me,
   kindleConnected,
   onJobQueued,
+  onUpdated,
 }: {
+  me: MeResponse | null;
   kindleConnected: boolean;
   onJobQueued: () => void;
+  onUpdated: () => void;
 }) {
   const { source, id } = useParams();
   const [book, setBook] = useState<BookDetail | null>(null);
+  const [highlights, setHighlights] = useState<BookHighlight[]>([]);
   const [sendFmt, setSendFmt] = useState("azw3");
   const [statusMsg, setStatusMsg] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     if (!source || !id) return;
     apiGet<BookDetail>(`/api/v2/books/${source}/${id}`).then(setBook);
+    const param = source === "calibre" ? `calibre_book_id=${id}` : `external_book_id=${id}`;
+    apiGet<{ highlights: BookHighlight[] }>(`/api/v2/highlights?${param}`)
+      .then((res) => setHighlights(res.highlights))
+      .catch(() => {});
   }, [source, id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const accent = useCoverAccent(book?.cover_url);
 
+  const handleStatusChange = async (newStatus: string, progress?: number) => {
+    if (!book) return;
+    const pct =
+      progress !== undefined
+        ? progress
+        : newStatus === "finished"
+        ? 100
+        : newStatus === "unread"
+        ? 0
+        : book.progress_pct || 25;
+    setBook((prev) => (prev ? { ...prev, status: newStatus, progress_pct: pct } : prev));
+    await apiPost(`/api/v2/status/${book.source}/${book.id}`, { status: newStatus, progress_pct: pct });
+  };
+
   const handleSendToKindle = async () => {
     if (!book || book.source !== "calibre") return;
-    setStatusMsg("Queuing send to Kindle...");
+    setStatusMsg("Queuing USB send to Kindle...");
     try {
       await apiPost(`/api/v2/kindle/send/${book.id}`, { format: sendFmt });
       setStatusMsg(`Queued ${sendFmt.toUpperCase()} transfer to Kindle.`);
       onJobQueued();
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : "Send failed");
+    }
+  };
+
+  const handleSendEmail = async () => {
+    if (!book || book.source !== "calibre") return;
+    const defaultEmail = me?.user.kindle_mail || "";
+    const email = defaultEmail || window.prompt("Enter @kindle.com email address:") || "";
+    if (!email.trim()) return;
+    setStatusMsg(`Emailing to ${email}...`);
+    try {
+      const res = await apiPost<{ message: string }>(`/api/v2/kindle/send-email/${book.id}`, { email });
+      setStatusMsg(res.message);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Email send failed");
+    }
+  };
+
+  const handleRefreshMetadata = async () => {
+    if (!book || book.source !== "calibre") return;
+    setRefreshing(true);
+    setStatusMsg("Refreshing metadata & cover...");
+    try {
+      const res = await apiPost<{ message: string }>(`/api/v2/books/calibre/${book.id}/refresh-metadata`);
+      setStatusMsg(res.message);
+      load();
+      onUpdated();
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Refresh failed");
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -101,6 +190,39 @@ export function BookDetailPage({
             </p>
           </div>
 
+          {/* Reading Status & Progress */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center rounded-lg bg-[#0f1726]/85 border border-slate-700/70 p-0.5 text-xs">
+              {BOOK_STATUS_OPTS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleStatusChange(opt.id)}
+                  className={`inline-flex items-center justify-center h-7 px-2.5 rounded-md leading-none whitespace-nowrap transition-colors ${
+                    book.status === opt.id
+                      ? "bg-amber-400 text-slate-950 font-semibold"
+                      : "text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {book.status === "reading" && (
+              <div className="inline-flex items-center gap-2 text-xs text-slate-200 bg-[#0f1726]/80 px-3 h-8 rounded-lg border border-slate-700/70">
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={book.progress_pct}
+                  onChange={(e) => handleStatusChange("reading", Number(e.target.value))}
+                  className="w-24 accent-amber-400"
+                />
+                <span className="tabular-nums font-semibold">{book.progress_pct}%</span>
+              </div>
+            )}
+          </div>
+
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-200">
             {book.rating !== null && (
               <span className="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md bg-[#0f1726]/80 text-amber-300 font-semibold leading-none border border-slate-700/60">
@@ -117,10 +239,9 @@ export function BookDetailPage({
                 {book.publisher}
               </span>
             )}
-            {book.series && (
+            {book.location && (
               <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-[#0f1726]/80 leading-none border border-slate-700/60">
-                {book.series}
-                {book.series_index ? ` #${book.series_index}` : ""}
+                Shelf: {book.location}
               </span>
             )}
           </div>
@@ -165,22 +286,79 @@ export function BookDetailPage({
                   onClick={handleSendToKindle}
                   className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-semibold text-xs leading-none whitespace-nowrap shrink-0"
                 >
-                  <Tablet className="w-3.5 h-3.5 shrink-0" /> Send to Kindle
+                  <Tablet className="w-3.5 h-3.5 shrink-0" /> Send USB
                 </button>
               </div>
             )}
 
-            <a
-              href={book.edit_url}
+            {book.source === "calibre" && (
+              <button
+                type="button"
+                onClick={handleSendEmail}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0f1726]/85 hover:bg-slate-800 text-slate-100 text-xs font-medium leading-none whitespace-nowrap border border-slate-600/70 shrink-0"
+              >
+                <Mail className="w-3.5 h-3.5 shrink-0" /> Send Email
+              </button>
+            )}
+
+            {book.source === "calibre" && (
+              <button
+                type="button"
+                disabled={refreshing}
+                onClick={handleRefreshMetadata}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0f1726]/85 hover:bg-slate-800 text-amber-300 text-xs font-medium leading-none whitespace-nowrap border border-amber-400/35 shrink-0"
+              >
+                {refreshing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                )}
+                Refresh Metadata
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setEditOpen(true)}
               className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0f1726]/85 hover:bg-slate-800 text-slate-200 text-xs font-medium leading-none whitespace-nowrap border border-slate-600/70 shrink-0"
             >
               <Edit3 className="w-3.5 h-3.5 shrink-0" /> Edit
-            </a>
+            </button>
+
+            {book.play_links?.map((pl) => (
+              <a
+                key={pl.name}
+                href={pl.url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 text-xs font-medium leading-none whitespace-nowrap border border-indigo-400/35 shrink-0"
+              >
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" /> {pl.name}
+              </a>
+            ))}
           </div>
 
           {statusMsg && (
             <div className="text-xs text-emerald-300 inline-flex items-center gap-1.5">
               <Send className="w-3.5 h-3.5 shrink-0" /> {statusMsg}
+            </div>
+          )}
+
+          {book.other_editions && book.other_editions.length > 0 && (
+            <div className="pt-1 flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1 text-slate-400 font-medium">
+                <Layers className="w-3.5 h-3.5" /> Other Owned Editions:
+              </span>
+              {book.other_editions.map((ed) => (
+                <Link
+                  key={`${ed.source}-${ed.id}`}
+                  to={`/books/${ed.source}/${ed.id}`}
+                  className="inline-flex items-center px-2.5 py-1 rounded-md bg-[#0f1726]/85 hover:bg-slate-800 text-amber-300 border border-slate-700/70 leading-none"
+                >
+                  {ed.formats.join(", ") || ed.source}
+                  {ed.location ? ` · ${ed.location}` : ""}
+                </Link>
+              ))}
             </div>
           )}
 
@@ -205,6 +383,51 @@ export function BookDetailPage({
           )}
         </div>
       </div>
+
+      {highlights.length > 0 && (
+        <div className="rounded-2xl bg-[#162133]/90 border border-slate-700/60 p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+              <Quote className="w-4 h-4 text-amber-400" /> Highlights & Notes ({highlights.length})
+            </h2>
+            {book.source === "calibre" && (
+              <a
+                href={`/api/v2/highlights/export.md?calibre_book_id=${book.id}`}
+                className="text-xs text-amber-300 hover:text-amber-200"
+              >
+                Export .md
+              </a>
+            )}
+          </div>
+          <div className="space-y-2.5">
+            {highlights.map((h) => (
+              <div key={h.id} className="rounded-lg bg-[#0f1726]/80 border border-slate-700/60 p-3 space-y-1">
+                <blockquote className="text-xs text-slate-100 leading-relaxed border-l-2 border-amber-400/70 pl-3 whitespace-pre-line">
+                  {h.content}
+                </blockquote>
+                {h.note && <p className="text-[11px] text-amber-200/90 pl-3">Note: {h.note}</p>}
+                {(h.location || h.highlighted_at) && (
+                  <div className="text-[11px] text-slate-400 pl-3">
+                    {[h.location, h.highlighted_at].filter(Boolean).join(" · ")}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {editOpen && (
+        <AddEditBookModal
+          open={editOpen}
+          initial={book}
+          onClose={() => setEditOpen(false)}
+          onSaved={() => {
+            load();
+            onUpdated();
+          }}
+        />
+      )}
     </div>
   );
 }

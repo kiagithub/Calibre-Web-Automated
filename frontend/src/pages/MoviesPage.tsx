@@ -1,23 +1,27 @@
-import { Film, Plus, Search } from "lucide-react";
+import { Film, Layers, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { apiGet, type MovieCard } from "../api";
 import { MoviePosterCard } from "../components/MediaCards";
 
 const FORMATS = ["", "4K UHD", "Blu-ray", "DVD", "Digital", "VHS", "LaserDisc", "Other"];
 
-export function MoviesPage() {
+export function MoviesPage({ onOpenAddMovie }: { onOpenAddMovie: () => void }) {
   const [allMovies, setAllMovies] = useState<MovieCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
   const [format, setFormat] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const [sort, setSort] = useState("recent");
+  const [groupEditions, setGroupEditions] = useState(true);
 
   useEffect(() => {
     setLoading(true);
-    apiGet<{ movies: MovieCard[] }>(`/api/v2/movies?sort=${sort}`)
+    const params = new URLSearchParams({ sort, group: groupEditions ? "1" : "0" });
+    if (statusFilter) params.set("status", statusFilter);
+    apiGet<{ movies: MovieCard[] }>(`/api/v2/movies?${params.toString()}`)
       .then((res) => setAllMovies(res.movies))
       .finally(() => setLoading(false));
-  }, [sort]);
+  }, [sort, statusFilter, groupEditions]);
 
   const formatCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -32,7 +36,7 @@ export function MoviesPage() {
   const filtered = useMemo(() => {
     const term = q.trim().toLowerCase();
     return allMovies.filter((m) => {
-      if (format && m.media_format !== format) return false;
+      if (format && m.media_format !== format && !(m.all_formats || []).includes(format)) return false;
       if (term && !m.title.toLowerCase().includes(term) && !m.director.toLowerCase().includes(term)) {
         return false;
       }
@@ -42,7 +46,6 @@ export function MoviesPage() {
 
   return (
     <div className="space-y-5">
-      {/* Useful Collection Summary Header (no movie backdrop banner) */}
       <div className="rounded-2xl bg-[#162133]/90 border border-slate-700/60 p-4 md:p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1.5">
           <div className="flex items-center gap-2.5">
@@ -96,9 +99,20 @@ export function MoviesPage() {
           </div>
 
           <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="h-9 px-2.5 rounded-lg bg-[#101928] border border-slate-700/70 text-xs text-slate-200"
+          >
+            <option value="">All Statuses</option>
+            <option value="unwatched">Unwatched</option>
+            <option value="watching">Watching</option>
+            <option value="watched">Watched</option>
+          </select>
+
+          <select
             value={format}
             onChange={(e) => setFormat(e.target.value)}
-            className="h-9 px-3 rounded-lg bg-[#101928] border border-slate-700/70 text-xs text-slate-200"
+            className="h-9 px-2.5 rounded-lg bg-[#101928] border border-slate-700/70 text-xs text-slate-200"
           >
             {FORMATS.map((f) => (
               <option key={f || "all"} value={f}>
@@ -110,7 +124,7 @@ export function MoviesPage() {
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value)}
-            className="h-9 px-3 rounded-lg bg-[#101928] border border-slate-700/70 text-xs text-slate-200"
+            className="h-9 px-2.5 rounded-lg bg-[#101928] border border-slate-700/70 text-xs text-slate-200"
           >
             <option value="recent">Recent</option>
             <option value="title">Title A–Z</option>
@@ -118,12 +132,25 @@ export function MoviesPage() {
             <option value="rating">Rating</option>
           </select>
 
-          <a
-            href="/movies/new"
+          <button
+            type="button"
+            onClick={() => setGroupEditions((v) => !v)}
+            className={`inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium leading-none whitespace-nowrap border ${
+              groupEditions
+                ? "bg-teal-400/15 text-teal-200 border-teal-400/35"
+                : "bg-[#101928] text-slate-400 border-slate-700/70"
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 shrink-0" /> Group
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenAddMovie}
             className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-teal-400 hover:bg-teal-300 text-slate-950 font-semibold text-xs leading-none whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5 shrink-0" /> Add Movie
-          </a>
+          </button>
         </div>
       </div>
 

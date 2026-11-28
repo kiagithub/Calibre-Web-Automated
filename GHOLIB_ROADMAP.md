@@ -10,7 +10,7 @@
 
 ### Tier 1 — Core Hybrid Library & Kindle Power Features (Highest Impact)
 
-1. **Kindle `My Clippings.txt` Highlights & Notes Sync (Built-in Readwise Alternative)**
+1. **✅ [DONE] Kindle `My Clippings.txt` Highlights & Notes Sync (Built-in Readwise Alternative)**
    - **Why:** On `r/kindle`, managing raw `My Clippings.txt` is the #1 frustration for Kindle readers (and Readwise costs $8–$10/mo).
    - **How:** When a Kindle connects over USB, automatically parse `/Volumes/Kindle/documents/My Clippings.txt` (or MTP equivalent), deduplicate highlights/notes, match them to books in GhoLib by title/author, and display a searchable **Highlights & Quotes** tab on every book detail page + a global quotes search & Markdown/Obsidian export.
 
@@ -18,11 +18,11 @@
    - **Why:** Top requested feature on `r/bookshelves`, `r/dvdcollection`, and `r/4kbluray` (why collectors use StoryGraph, My Movies, and CLZ).
    - **How:** Add a lightweight browser camera scanner (`BarcodeDetector` API + `html5-qrcode` fallback) inside GhoLib's Add Book / Add Movie modals so you can walk up to a shelf with your phone, scan an ISBN-13 or Blu-ray/4K UPC barcode, and auto-fill metadata + cover in one tap.
 
-3. **Unified "Owned Editions" Grouping (Physical + Kindle + Ebook + Audiobook Under One Work)**
+3. **✅ [DONE] Unified "Owned Editions" Grouping (Physical + Kindle + Ebook + Audiobook Under One Work)**
    - **Why:** Right now, owning a hardcover *and* a Kindle copy of *Dune* creates two separate cards.
    - **How:** Group copies of the same work into one unified card with format badges (`Hardcover` · `Kindle` · `EPUB` · `4K UHD` · `Blu-ray`), while preserving per-copy metadata (location, condition, edition, barcode, file).
 
-4. **Reading & Watching Status + Progress Tracking ("Currently Reading", "Up Next", "Finished", "Watched")**
+4. **✅ [DONE] Reading & Watching Status + Progress Tracking ("Currently Reading", "Up Next", "Finished", "Watched")**
    - **Why:** Core workflow across StoryGraph, Letterboxd, and My Movies — users want to see what they're actively reading/watching right on the Home screen, plus a "Re-read / Re-watch" log with finish dates.
    - **How:** Add `status` (`unread` / `reading` / `finished` / `dnf` for books; `unwatched` / `watching` / `watched` for movies), progress `%`, and finish dates directly in GhoLib's SPA with one-click toggles on cards and detail pages.
 
@@ -30,7 +30,7 @@
    - **Why:** Consistently listed in the top 3 needs on `r/dvdcollection` and `r/bookshelves` — people lend a 4K Blu-ray or hardcover to a friend and forget who has it.
    - **How:** Add a lightweight `Loan` record (`borrower_name`, `loaned_at`, `due_date`, `returned_at`, `notes`) with a **"Loaned Out"** badge on cards and a quick overdue list on Home.
 
-6. **One-Click Native Add/Edit Modals Inside the React SPA (No Legacy Page Jumps)**
+6. **✅ [DONE] One-Click Native Add/Edit Modals Inside the React SPA (No Legacy Page Jumps)**
    - **Why:** Currently clicking **Add Book**, **Add Movie**, or **Edit** jumps out of the fast React SPA to legacy Bootstrap 3 pages.
    - **How:** Build native React slide-over drawers for Add/Edit Book (with live parallel Google Books / Open Library / Hardcover search), Add/Edit Movie (with live TMDB search), and inline quick-editing of rating, tags, location, and cover.
 
@@ -40,11 +40,11 @@
 
 ### Tier 2 — Kindle Sync Polish & Smart Discovery
 
-8. **One-Click Bulk Kindle Sync ("Sync All New Books from Kindle")**
+8. **✅ [DONE] One-Click Bulk Kindle Sync ("Sync All New Books from Kindle")**
    - **Why:** Importing 20 books one-by-one is tedious.
    - **How:** Add a **"Select All Missing"** + **"Import Selected"** toolbar on the Kindle USB page that queues all un-imported Kindle books into the background worker pool with a single unified progress bar.
 
-9. **Send-to-Kindle Email Fallback (Wireless When Away from Mac)**
+9. **✅ [DONE] Send-to-Kindle Email Fallback (Wireless When Away from Mac)**
    - **Why:** USB is great at your desk, but wireless Send-to-Kindle (`@kindle.com` with automatic EPUB fixing) lets you send books from your phone anywhere.
    - **How:** Surface a clean **"Send via Email"** option right beside **"Send via USB"** on Book Detail pages when SMTP + `@kindle.com` is configured.
 
@@ -52,15 +52,15 @@
     - **Why:** Replaces clunky static shelves with dynamic views like *"Unwatched 4K UHD Movies"*, *"Unread Kindle Books under 300 pages"*, *"4.5★+ Sci-Fi"*, or *"Shelf A Living Room"*.
     - **How:** Save any combination of media type, format, tag, rating, read/watch status, or shelf location as a pinned sidebar collection.
 
-11. **Physical Shelf / Room Location Map**
+11. **✅ [DONE] Physical Shelf / Room Location Map**
     - **Why:** Large physical collections span multiple bookcases, bins, or rooms.
     - **How:** Turn `location` into structured autocomplete + a browsable **By Shelf / Location** view so you can instantly see everything stored on *"Living Room Bookcase — Row 2"*.
 
-12. **Instant Global Command Palette (`Cmd+K` / `/`) Across Books, Movies, Authors, Directors, & Highlights**
+12. **✅ [DONE] Instant Global Command Palette (`Cmd+K` / `/`) Across Books, Movies, Authors, Directors, & Highlights**
     - **Why:** Right now `/` only searches books.
     - **How:** A Linear/Spotlight-style `Cmd+K` modal searching Books, Movies, Kindle books, Authors, Directors, Series, and Highlights simultaneously with instant keyboard navigation.
 
-13. **One-Click Metadata & Cover Refresh (Single & Bulk)**
+13. **✅ [DONE] One-Click Metadata & Cover Refresh (Single & Bulk)**
     - **Why:** Makes fixing older barebone imports (like missing covers or `0101-01-01` dates) effortless.
     - **How:** Add a **"Refresh Metadata & Cover"** button directly on the React Book Detail and Movie Detail pages (plus a bulk "Fix Missing Covers" action) using our parallel English providers + Open Library ISBN cover fallback.
 
@@ -81,7 +81,7 @@
     - **Why:** Huge community favorite (StoryGraph & Letterboxd Wrapped).
     - **How:** Visual breakdown of books read & movies watched per year, format distribution (`4K UHD` vs `Blu-ray` vs `Kindle` vs `Hardcover`), top authors/directors/genres, and estimated collection value/acquisition timeline.
 
-18. **Where to Watch / Digital Companion Links (Plex, Jellyfin, Audiobookshelf, JustWatch)**
+18. **✅ [DONE] Where to Watch / Digital Companion Links (Plex, Jellyfin, Audiobookshelf, JustWatch)**
     - **Why:** Reddit's consensus is that Plex/Jellyfin excels at video streaming while GhoLib excels at cataloging + books.
     - **How:** Deep-link owned movies directly to your Plex/Jellyfin server (when configured) and show a quick "Play on Jellyfin/Plex" button right on Movie Detail pages.
 
@@ -89,7 +89,7 @@
     - **Why:** Currently `/api/v2/books` and `/api/v2/movies` return full lists; great for <1,000 items, but FTS5 + cursor pagination keeps search under 5ms even at 20,000 items.
     - **How:** Add SQLite FTS5 virtual tables for books + movies + highlights and virtualized/infinite-scroll grids in React.
 
-20. **Automated Docker Image Slimming & Multi-Arch CI Build (Target <450 MB)**
+20. **✅ [DONE] Automated Docker Image Slimming & Multi-Arch CI Build (with Trivy Vulnerability Scanning)**
     - **Why:** Even after pruning, `linuxserver/baseimage` + X11/Mesa libs for Calibre still weigh ~650–800 MB.
     - **How:** Move to a minimal Debian slim base with only headless Calibre CLI libraries, add GitHub Actions CI running `pytest`, `tsc`, `vite build`, and `trivy` container vulnerability scanning on every push.
 

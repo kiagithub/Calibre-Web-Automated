@@ -24,10 +24,18 @@ export function BookCoverCard({ book }: { book: BookCard }) {
             <span className="text-xs font-semibold line-clamp-3 leading-snug">{book.title}</span>
           </div>
         )}
-        <div className="absolute top-2 left-2 flex flex-wrap gap-1.5">
-          {book.formats[0] && (
-            <span className="inline-flex items-center justify-center px-2 py-1 rounded-md text-[10px] font-bold uppercase leading-none bg-[#0d1522]/85 text-slate-100 border border-slate-600/60">
-              {book.formats[0]}
+        <div className="absolute top-2 left-2 flex flex-wrap gap-1">
+          {book.formats.slice(0, 2).map((fmt) => (
+            <span
+              key={fmt}
+              className="inline-flex items-center justify-center px-2 py-1 rounded-md text-[10px] font-bold uppercase leading-none bg-[#0d1522]/85 text-slate-100 border border-slate-600/60"
+            >
+              {fmt}
+            </span>
+          ))}
+          {(book.edition_count ?? 1) > 1 && (
+            <span className="inline-flex items-center justify-center px-1.5 py-1 rounded-md text-[10px] font-bold leading-none bg-amber-400/90 text-slate-950">
+              {book.edition_count}×
             </span>
           )}
           {book.on_kindle && (
@@ -39,6 +47,11 @@ export function BookCoverCard({ book }: { book: BookCard }) {
             </span>
           )}
         </div>
+        {book.status === "reading" && (
+          <div className="absolute bottom-0 inset-x-0 h-1 bg-slate-900/80">
+            <div className="h-full bg-amber-400" style={{ width: `${Math.max(10, book.progress_pct || 0)}%` }} />
+          </div>
+        )}
         {book.rating !== null && (
           <span className="absolute bottom-2 right-2 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold leading-none bg-[#0d1522]/85 text-amber-300 border border-slate-700/60">
             <Star className="w-3 h-3 fill-amber-300 shrink-0" />
@@ -79,10 +92,27 @@ export function MoviePosterCard({ movie }: { movie: MovieCard }) {
             <span className="text-xs font-semibold line-clamp-3 leading-snug">{movie.title}</span>
           </div>
         )}
-        {movie.media_format && (
-          <span className="absolute top-2 left-2 inline-flex items-center justify-center px-2 py-1 rounded-md text-[10px] font-bold leading-none bg-[#0d1522]/85 text-slate-100 border border-slate-600/60">
-            {movie.media_format}
-          </span>
+        <div className="absolute top-2 left-2 flex flex-wrap gap-1">
+          {(movie.all_formats && movie.all_formats.length > 0 ? movie.all_formats : movie.media_format ? [movie.media_format] : [])
+            .slice(0, 2)
+            .map((fmt) => (
+              <span
+                key={fmt}
+                className="inline-flex items-center justify-center px-2 py-1 rounded-md text-[10px] font-bold leading-none bg-[#0d1522]/85 text-slate-100 border border-slate-600/60"
+              >
+                {fmt}
+              </span>
+            ))}
+          {(movie.edition_count ?? 1) > 1 && (
+            <span className="inline-flex items-center justify-center px-1.5 py-1 rounded-md text-[10px] font-bold leading-none bg-teal-400/90 text-slate-950">
+              {movie.edition_count}×
+            </span>
+          )}
+        </div>
+        {movie.status === "watching" && (
+          <div className="absolute bottom-0 inset-x-0 h-1 bg-slate-900/80">
+            <div className="h-full bg-teal-400" style={{ width: `${Math.max(10, movie.progress_pct || 0)}%` }} />
+          </div>
         )}
         {movie.rating !== null && (
           <span className="absolute bottom-2 right-2 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold leading-none bg-[#0d1522]/85 text-amber-300 border border-slate-700/60">

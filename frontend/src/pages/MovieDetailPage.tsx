@@ -1,7 +1,18 @@
-import { ArrowLeft, Clock, Edit3, ExternalLink, Film, Star } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  ArrowLeft,
+  Clock,
+  Edit3,
+  ExternalLink,
+  Film,
+  Layers,
+  Loader2,
+  RefreshCw,
+  Star,
+} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { apiGet } from "../api";
+import { apiGet, apiPost } from "../api";
+import { AddEditMovieModal } from "../components/AddEditMovieModal";
 import { useCoverAccent } from "../hooks/useCoverAccent";
 
 interface MovieDetail {
@@ -26,18 +37,58 @@ interface MovieDetail {
   poster_url: string | null;
   backdrop_url: string | null;
   edit_url: string;
+  status: string;
+  progress_pct: number;
+  other_editions?: { id: number; media_format: string; location: string; edition: string }[];
+  play_links?: { name: string; url: string }[];
 }
 
-export function MovieDetailPage() {
+const MOVIE_STATUS_OPTS = [
+  { id: "unwatched", label: "Unwatched" },
+  { id: "watching", label: "Watching" },
+  { id: "watched", label: "Watched" },
+];
+
+export function MovieDetailPage({ onUpdated }: { onUpdated: () => void }) {
   const { id } = useParams();
   const [movie, setMovie] = useState<MovieDetail | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [msg, setMsg] = useState("");
 
-  useEffect(() => {
+  const load = useCallback(() => {
     if (!id) return;
     apiGet<MovieDetail>(`/api/v2/movies/${id}`).then(setMovie);
   }, [id]);
 
+  useEffect(() => {
+    load();
+  }, [load]);
+
   const accent = useCoverAccent(movie?.poster_url);
+
+  const handleStatusChange = async (newStatus: string) => {
+    if (!movie) return;
+    const pct = newStatus === "watched" ? 100 : newStatus === "watching" ? 50 : 0;
+    setMovie((prev) => (prev ? { ...prev, status: newStatus, progress_pct: pct } : prev));
+    await apiPost(`/api/v2/status/movie/${movie.id}`, { status: newStatus, progress_pct: pct });
+  };
+
+  const handleRefreshTMDB = async () => {
+    if (!movie) return;
+    setRefreshing(true);
+    setMsg("Refreshing TMDB metadata & artwork...");
+    try {
+      const res = await apiPost<{ message: string }>(`/api/v2/movies/${movie.id}/refresh-metadata`);
+      setMsg(res.message);
+      load();
+      onUpdated();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "Refresh failed");
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   if (!movie) {
     return <div className="p-6 text-xs text-slate-400">Loading movie...</div>;
@@ -92,6 +143,24 @@ export function MovieDetailPage() {
               {movie.tagline && <p className="text-sm italic text-slate-300 mt-1">{movie.tagline}</p>}
             </div>
 
+            {/* Watch status */}
+            <div className="inline-flex items-center rounded-lg bg-[#0f1726]/85 border border-slate-700/70 p-0.5 text-xs">
+              {MOVIE_STATUS_OPTS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleStatusChange(opt.id)}
+                  className={`inline-flex items-center justify-center h-7 px-3 rounded-md leading-none whitespace-nowrap transition-colors ${
+                    movie.status === opt.id
+                      ? "bg-teal-400 text-slate-950 font-semibold"
+                      : "text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-200">
               {movie.media_format && (
                 <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-teal-400/20 text-teal-200 font-semibold leading-none border border-teal-400/35">
@@ -108,11 +177,6 @@ export function MovieDetailPage() {
                   <Clock className="w-3.5 h-3.5 shrink-0" /> {movie.runtime}m
                 </span>
               )}
-              {movie.content_rating && (
-                <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-[#0f1726]/80 leading-none border border-slate-700/60">
-                  {movie.content_rating}
-                </span>
-              )}
               {(movie.personal_rating || movie.tmdb_rating) && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0f1726]/80 text-amber-300 font-semibold leading-none border border-slate-700/60">
                   <Star className="w-3.5 h-3.5 fill-amber-300 shrink-0" />
@@ -121,13 +185,27 @@ export function MovieDetailPage() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <a
-                href={movie.edit_url}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setEditOpen(true)}
                 className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0f1726]/85 hover:bg-slate-800 text-slate-100 text-xs font-medium leading-none whitespace-nowrap border border-slate-600/70 shrink-0"
               >
                 <Edit3 className="w-3.5 h-3.5 shrink-0" /> Edit
-              </a>
+              </button>
+              <button
+                type="button"
+                disabled={refreshing}
+                onClick={handleRefreshTMDB}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0f1726]/85 hover:bg-slate-800 text-teal-300 text-xs font-medium leading-none whitespace-nowrap border border-teal-400/35 shrink-0"
+              >
+                {refreshing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                )}
+                Refresh TMDB
+              </button>
               {movie.trailer_url && (
                 <a
                   href={movie.trailer_url}
@@ -135,10 +213,42 @@ export function MovieDetailPage() {
                   rel="noreferrer"
                   className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-teal-400 hover:bg-teal-300 text-slate-950 font-semibold text-xs leading-none whitespace-nowrap shrink-0"
                 >
-                  <ExternalLink className="w-3.5 h-3.5 shrink-0" /> Watch Trailer
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" /> Trailer
                 </a>
               )}
+              {movie.play_links?.map((pl) => (
+                <a
+                  key={pl.name}
+                  href={pl.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 text-xs font-semibold leading-none whitespace-nowrap border border-amber-400/35 shrink-0"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" /> Play in {pl.name}
+                </a>
+              ))}
             </div>
+
+            {msg && <div className="text-xs text-teal-300">{msg}</div>}
+
+            {movie.other_editions && movie.other_editions.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1 text-slate-400 font-medium">
+                  <Layers className="w-3.5 h-3.5" /> Other Owned Copies:
+                </span>
+                {movie.other_editions.map((ed) => (
+                  <Link
+                    key={ed.id}
+                    to={`/movies/${ed.id}`}
+                    className="inline-flex items-center px-2.5 py-1 rounded-md bg-[#0f1726]/85 hover:bg-slate-800 text-teal-300 border border-slate-700/70 leading-none"
+                  >
+                    {ed.media_format}
+                    {ed.edition ? ` (${ed.edition})` : ""}
+                    {ed.location ? ` · ${ed.location}` : ""}
+                  </Link>
+                ))}
+              </div>
+            )}
 
             {movie.overview && <p className="text-sm leading-relaxed text-slate-200">{movie.overview}</p>}
 
@@ -171,6 +281,18 @@ export function MovieDetailPage() {
           </div>
         </div>
       </div>
+
+      {editOpen && (
+        <AddEditMovieModal
+          open={editOpen}
+          initial={movie}
+          onClose={() => setEditOpen(false)}
+          onSaved={() => {
+            load();
+            onUpdated();
+          }}
+        />
+      )}
     </div>
   );
 }

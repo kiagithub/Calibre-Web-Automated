@@ -53,7 +53,9 @@ RUN \
     curl -fsSL -o /calibre.txz "https://download.calibre-ebook.com/${CALIBRE_RELEASE}/calibre-${CALIBRE_RELEASE}-arm64.txz"; \
   fi && \
   tar xf /calibre.txz -C /app/calibre && \
-  rm /calibre.txz
+  rm /calibre.txz && \
+  # Strip GUI-only Calibre localization & QtWebEngine/doc bloat (~120 MB saved for headless CLI)
+  rm -rf /app/calibre/resources/localization/locales /app/calibre/resources/content-server/locales /app/calibre/lib/libQt6WebEngine* 2>/dev/null || true
 
 # ==========================================================================
 # STAGE 3: Lean Final Runtime Image (Zero Node, Zero Unused Daemons)

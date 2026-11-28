@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { apiGet, setCsrfToken, type KindleJob, type MeResponse } from "./api";
+import { AddEditBookModal } from "./components/AddEditBookModal";
+import { AddEditMovieModal } from "./components/AddEditMovieModal";
 import { Layout } from "./components/Layout";
 import { BookDetailPage } from "./pages/BookDetailPage";
 import { BooksPage } from "./pages/BooksPage";
+import { HighlightsPage } from "./pages/HighlightsPage";
 import { HomePage } from "./pages/HomePage";
 import { KindlePage } from "./pages/KindlePage";
+import { LocationsPage } from "./pages/LocationsPage";
 import { MovieDetailPage } from "./pages/MovieDetailPage";
 import { MoviesPage } from "./pages/MoviesPage";
 import { WishlistPage } from "./pages/WishlistPage";
@@ -15,6 +19,13 @@ export function App() {
   const [kindleConnected, setKindleConnected] = useState(false);
   const [kindleName, setKindleName] = useState("Kindle");
   const [activeJobs, setActiveJobs] = useState<KindleJob[]>([]);
+  const [addBookOpen, setAddBookOpen] = useState(false);
+  const [addMovieOpen, setAddMovieOpen] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  const triggerRefresh = useCallback(() => {
+    setRefreshTick((t) => t + 1);
+  }, []);
 
   const refreshMe = useCallback(() => {
     apiGet<MeResponse>("/api/v2/me")
@@ -58,17 +69,49 @@ export function App() {
               kindleConnected={kindleConnected}
               kindleName={kindleName}
               activeJobs={activeJobs}
+              onOpenAddBook={() => setAddBookOpen(true)}
+              onOpenAddMovie={() => setAddMovieOpen(true)}
             />
           }
         >
-          <Route index element={<HomePage me={me} kindleConnected={kindleConnected} />} />
-          <Route path="books" element={<BooksPage />} />
+          <Route
+            index
+            element={
+              <HomePage
+                key={refreshTick}
+                me={me}
+                kindleConnected={kindleConnected}
+                onOpenAddBook={() => setAddBookOpen(true)}
+                onOpenAddMovie={() => setAddMovieOpen(true)}
+              />
+            }
+          />
+          <Route
+            path="books"
+            element={
+              <BooksPage
+                key={refreshTick}
+                onOpenAddBook={() => setAddBookOpen(true)}
+                onJobsQueued={refreshStatus}
+              />
+            }
+          />
           <Route
             path="books/:source/:id"
-            element={<BookDetailPage kindleConnected={kindleConnected} onJobQueued={refreshStatus} />}
+            element={
+              <BookDetailPage
+                me={me}
+                kindleConnected={kindleConnected}
+                onJobQueued={refreshStatus}
+                onUpdated={refreshMe}
+              />
+            }
           />
-          <Route path="movies" element={<MoviesPage />} />
-          <Route path="movies/:id" element={<MovieDetailPage />} />
+          <Route
+            path="movies"
+            element={<MoviesPage key={refreshTick} onOpenAddMovie={() => setAddMovieOpen(true)} />}
+          />
+          <Route path="movies/:id" element={<MovieDetailPage onUpdated={refreshMe} />} />
           <Route
             path="kindle"
             element={
@@ -80,10 +123,36 @@ export function App() {
               />
             }
           />
+          <Route
+            path="highlights"
+            element={<HighlightsPage kindleConnected={kindleConnected} onCountChange={refreshMe} />}
+          />
+          <Route path="locations" element={<LocationsPage key={refreshTick} />} />
           <Route path="wishlist" element={<WishlistPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
+
+      {addBookOpen && (
+        <AddEditBookModal
+          open={addBookOpen}
+          onClose={() => setAddBookOpen(false)}
+          onSaved={() => {
+            refreshMe();
+            triggerRefresh();
+          }}
+        />
+      )}
+      {addMovieOpen && (
+        <AddEditMovieModal
+          open={addMovieOpen}
+          onClose={() => setAddMovieOpen(false)}
+          onSaved={() => {
+            refreshMe();
+            triggerRefresh();
+          }}
+        />
+      )}
     </BrowserRouter>
   );
 }

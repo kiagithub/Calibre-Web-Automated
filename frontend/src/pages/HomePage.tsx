@@ -7,9 +7,21 @@ import { BookCoverCard, MoviePosterCard } from "../components/MediaCards";
 interface HomeData {
   recent_books: BookCard[];
   recent_movies: MovieCard[];
+  in_progress_books?: BookCard[];
+  in_progress_movies?: MovieCard[];
 }
 
-export function HomePage({ me, kindleConnected }: { me: MeResponse | null; kindleConnected: boolean }) {
+export function HomePage({
+  me,
+  kindleConnected,
+  onOpenAddBook,
+  onOpenAddMovie,
+}: {
+  me: MeResponse | null;
+  kindleConnected: boolean;
+  onOpenAddBook: () => void;
+  onOpenAddMovie: () => void;
+}) {
   const [data, setData] = useState<HomeData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -52,18 +64,20 @@ export function HomePage({ me, kindleConnected }: { me: MeResponse | null; kindl
             <Tablet className="w-3.5 h-3.5 shrink-0" />
             {kindleConnected ? "Kindle Connected" : "Kindle USB"}
           </Link>
-          <a
-            href="/books/personal/new"
+          <button
+            type="button"
+            onClick={onOpenAddBook}
             className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold text-xs leading-none whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5 shrink-0" /> Add Book
-          </a>
-          <a
-            href="/movies/new"
+          </button>
+          <button
+            type="button"
+            onClick={onOpenAddMovie}
             className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-teal-400 hover:bg-teal-300 text-slate-950 font-semibold text-xs leading-none whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5 shrink-0" /> Add Movie
-          </a>
+          </button>
         </div>
       </div>
 
@@ -112,6 +126,21 @@ export function HomePage({ me, kindleConnected }: { me: MeResponse | null; kindl
           <span className="text-xs text-slate-400 font-medium">Open</span>
         </Link>
       </div>
+
+      {/* Currently Reading & Watching */}
+      {data && ((data.in_progress_books?.length ?? 0) > 0 || (data.in_progress_movies?.length ?? 0) > 0) && (
+        <section className="space-y-3">
+          <h2 className="text-base font-bold tracking-tight text-white">Currently Reading & Watching</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-5">
+            {(data.in_progress_books || []).map((book) => (
+              <BookCoverCard key={`prog-b-${book.source}-${book.id}`} book={book} />
+            ))}
+            {(data.in_progress_movies || []).map((movie) => (
+              <MoviePosterCard key={`prog-m-${movie.id}`} movie={movie} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Recent Books */}
       <section className="space-y-3">

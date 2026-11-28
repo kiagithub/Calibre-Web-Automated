@@ -1,6 +1,8 @@
 export interface UserInfo {
   id: number | null;
   name: string;
+  kindle_mail?: string;
+  email_configured?: boolean;
   is_admin: boolean;
   can_edit: boolean;
   can_delete: boolean;
@@ -14,12 +16,34 @@ export interface LibraryCounts {
   personal_books: number;
   movies: number;
   wishlist_open: number;
+  highlights?: number;
+}
+
+export interface BookHighlight {
+  id: number;
+  book_title: string;
+  book_author: string;
+  calibre_book_id: number | null;
+  external_book_id: number | null;
+  kind: "highlight" | "note" | "bookmark";
+  location: string;
+  highlighted_at: string;
+  content: string;
+  note: string;
+  source: string;
+  created_at: string;
+}
+
+export interface CompanionLink {
+  label: string;
+  url: string;
 }
 
 export interface MeResponse {
   user: UserInfo;
   csrf_token: string;
   counts: LibraryCounts;
+  companion_links?: CompanionLink[];
 }
 
 export interface BookCard {
@@ -33,6 +57,10 @@ export interface BookCard {
   has_cover: boolean;
   cover_url: string | null;
   on_kindle: boolean;
+  status?: string;
+  progress_pct?: number;
+  location?: string;
+  edition_count?: number;
   added_at: string;
 }
 
@@ -45,12 +73,16 @@ export interface MovieCard {
   release_date: string;
   director: string;
   media_format: string;
+  all_formats?: string[];
+  edition_count?: number;
   location: string;
   rating: number | null;
   runtime: number | null;
   has_poster: boolean;
   poster_url: string | null;
   backdrop_url?: string | null;
+  status?: string;
+  progress_pct?: number;
   added_at: string;
 }
 
@@ -148,6 +180,40 @@ export async function apiPost<T>(url: string, body: Record<string, unknown> = {}
       "X-CSRFToken": cachedCsrf,
     },
     body: JSON.stringify(body),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data.error || `HTTP ${resp.status}`);
+  }
+  return data as T;
+}
+
+export async function apiPut<T>(url: string, body: Record<string, unknown> = {}): Promise<T> {
+  const resp = await fetch(url, {
+    method: "PUT",
+    credentials: "same-origin",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "X-CSRFToken": cachedCsrf,
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data.error || `HTTP ${resp.status}`);
+  }
+  return data as T;
+}
+
+export async function apiDelete<T>(url: string): Promise<T> {
+  const resp = await fetch(url, {
+    method: "DELETE",
+    credentials: "same-origin",
+    headers: {
+      Accept: "application/json",
+      "X-CSRFToken": cachedCsrf,
+    },
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
