@@ -1,0 +1,342 @@
+{% extends "layout.html" %}
+{% block header %}
+<style>
+  .kindle-page {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding-bottom: 32px;
+  }
+  .kindle-card {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 12px;
+    padding: 20px;
+  }
+  .kindle-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  .kindle-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .kindle-status-pill.connected {
+    background: rgba(46, 204, 113, 0.18);
+    color: #5ee69c;
+    border: 1px solid rgba(46, 204, 113, 0.4);
+  }
+  .kindle-status-pill.waiting {
+    background: rgba(241, 196, 15, 0.16);
+    color: #f7d768;
+    border: 1px solid rgba(241, 196, 15, 0.35);
+  }
+  .kindle-status-pill.offline {
+    background: rgba(231, 76, 60, 0.16);
+    color: #f39287;
+    border: 1px solid rgba(231, 76, 60, 0.35);
+  }
+  .kindle-storage-bar {
+    height: 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+    margin-top: 8px;
+    max-width: 360px;
+  }
+  .kindle-storage-fill {
+    height: 100%;
+    background: #2ecc71;
+  }
+  .kindle-inline-form {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .kindle-inline-form select {
+    width: auto;
+    display: inline-block;
+    height: 30px;
+    padding: 2px 8px;
+    font-size: 12px;
+  }
+  .kindle-badge-match {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: rgba(52, 152, 219, 0.2);
+    border: 1px solid rgba(52, 152, 219, 0.45);
+  }
+  .kindle-code-block {
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    padding: 12px 14px;
+    font-family: monospace;
+    font-size: 13px;
+    overflow-x: auto;
+  }
+</style>
+{% endblock %}
+
+{% block body %}
+<div class="discover kindle-page">
+  <div class="kindle-header">
+    <div>
+      <h2 style="margin: 0 0 6px 0;">
+        <span class="glyphicon glyphicon-phone"></span> {{ _('Kindle USB') }}
+      </h2>
+      <p class="text-muted" style="margin: 0;">
+        {{ _('Manage 2024+ MTP and USB Kindles, convert formats with Calibre, and sync books over USB.') }}
+      </p>
+    </div>
+    <div style="display: flex; gap: 8px; align-items: center;">
+      <a href="{{ url_for('kindle_usb.index', q=search_query) }}" class="btn btn-default btn-sm">
+        <span class="glyphicon glyphicon-refresh"></span> {{ _('Refresh') }}
+      </a>
+      {% if connected and can_send %}
+      <form method="post" action="{{ url_for('kindle_usb.eject_device') }}" style="display:inline;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-warning btn-sm">
+          <span class="glyphicon glyphicon-eject"></span> {{ _('Eject Kindle') }}
+        </button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+
+  {# Device / Bridge Status Card #}
+  <div class="kindle-card">
+    {% if not bridge_configured %}
+      <span class="kindle-status-pill offline">{{ _('Bridge Not Configured') }}</span>
+      <p style="margin-top: 12px;">
+        {{ _('Set KINDLE_BRIDGE_URL in compose.home-library.yml (default: http://host.docker.internal:8084) to enable USB Kindle detection.') }}
+      </p>
+    {% elif not health.reachable %}
+      <span class="kindle-status-pill offline">{{ _('Mac USB Bridge Offline') }}</span>
+      <p style="margin-top: 12px;">
+        {{ _('Docker Desktop on macOS cannot access USB/MTP devices directly. Start the lightweight host bridge on your Mac so plugged-in Kindles appear here automatically:') }}
+      </p>
+      <div class="kindle-code-block">./tools/kindle_bridge/run_kindle_bridge.sh</div>
+      {% if error_message %}
+        <p class="text-muted" style="margin-top: 10px; font-size: 12px;">{{ error_message }}</p>
+      {% endif %}
+    {% elif not connected %}
+      <span class="kindle-status-pill waiting">{{ _('Waiting for Kindle') }}</span>
+      <p style="margin-top: 12px; margin-bottom: 6px;">
+        {{ _('Host bridge is online (driver: %(driver)s, Calibre %(ver)s). Plug your Kindle into your Mac via USB and unlock it — it will pop up here automatically.',
+              driver=health.driver or 'calibre-mtp', ver=health.calibre_version or 'unknown') }}
+      </p>
+      {% if health.warning %}
+        <div class="alert alert-warning" style="margin-top: 12px; margin-bottom: 0;">
+          <strong>{{ _('2024+ Kindle MTP Notice:') }}</strong> {{ health.warning }}
+        </div>
+      {% endif %}
+    {% else %}
+      <div class="kindle-header">
+        <div>
+          <span class="kindle-status-pill connected">{{ _('Connected') }} · {{ (device.transport or 'mtp')|upper }}</span>
+          <h3 style="margin: 10px 0 4px 0;">{{ device.name or _('Kindle') }}</h3>
+          <div class="text-muted" style="font-size: 13px;">
+            {% if device.model and device.model != device.name %}{{ device.model }} · {% endif %}
+            {{ _('Supported formats:') }} {{ (device.supported_formats or ['azw3', 'mobi', 'pdf'])|join(', ')|upper }}
+          </div>
+          {% if storage_info %}
+            <div style="margin-top: 8px; font-size: 13px;">
+              {{ _('Storage:') }} <strong>{{ storage_info.free }}</strong> {{ _('free of') }} {{ storage_info.total }} ({{ storage_info.used_pct }}% {{ _('used') }})
+              <div class="kindle-storage-bar" aria-label="{{ _('Kindle storage usage') }}">
+                <div class="kindle-storage-fill" style="width: {{ storage_info.used_pct }}%;"></div>
+              </div>
+            </div>
+          {% endif %}
+        </div>
+        <div style="text-align: right;">
+          <div style="font-size: 26px; font-weight: 700;">{{ device_books|length }}</div>
+          <div class="text-muted" style="font-size: 12px;">{{ _('Books on Kindle') }}</div>
+        </div>
+      </div>
+      {% if health.warning %}
+        <div class="alert alert-warning" style="margin-top: 12px; margin-bottom: 0;">
+          <strong>{{ _('2024+ Kindle MTP Notice:') }}</strong> {{ health.warning }}
+        </div>
+      {% endif %}
+    {% endif %}
+  </div>
+
+  {# Books currently on Kindle #}
+  {% if connected %}
+  <div class="kindle-card">
+    <h3 style="margin-top: 0;">{{ _('Books on Kindle') }} ({{ device_books|length }})</h3>
+    {% if device_books %}
+      <div class="table-responsive">
+        <table class="table table-hover">
+          <thead>
+            <tr>
+              <th>{{ _('Title') }}</th>
+              <th>{{ _('Authors') }}</th>
+              <th>{{ _('Format') }}</th>
+              <th>{{ _('Size') }}</th>
+              <th>{{ _('Library Status') }}</th>
+              <th style="min-width: 260px;">{{ _('Actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in device_books %}
+            <tr>
+              <td><strong>{{ item.clean_title or item.title }}</strong></td>
+              <td>{{ item.authors|join(', ') if item.authors else '—' }}</td>
+              <td>
+                <span class="label label-default">{{ (item.format or 'unknown')|upper }}</span>
+                {% if item.is_kfx %}
+                  <span class="text-muted" style="font-size: 11px; margin-left: 4px;" title="{{ _('Downloads the KFX file into your Calibre library and fetches full metadata and cover image.') }}">{{ _('File + Metadata') }}</span>
+                {% endif %}
+              </td>
+              <td>{{ item.size_display }}</td>
+              <td data-kindle-status-cell>
+                {% if item.in_library %}
+                  {% if item.library_source == 'personal' %}
+                    <a href="{{ url_for('external_books.detail', book_id=item.library_book_id) }}" class="kindle-badge-match">
+                      {{ _('In Library (Kindle)') }}
+                    </a>
+                  {% else %}
+                    <a href="{{ url_for('web.show_book', book_id=item.library_book_id) }}" class="kindle-badge-match">
+                      {{ _('In Library') }}
+                    </a>
+                  {% endif %}
+                {% else %}
+                  <span class="text-muted">{{ _('Only on Kindle') }}</span>
+                {% endif %}
+              </td>
+              <td>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                  {% if can_import %}
+                  <form method="post" action="{{ url_for('kindle_usb.import_book') }}" class="kindle-inline-form" data-kindle-ajax-import data-in-library="{{ '1' if item.in_library else '0' }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="path" value="{{ item.path or item.lpath }}">
+                    <input type="hidden" name="title" value="{{ item.clean_title or item.title }}">
+                    <input type="hidden" name="authors" value="{{ item.authors|join(', ') if item.authors else '' }}">
+                    {% if not item.is_kfx %}
+                    <select name="convert_to" class="form-control input-sm" aria-label="{{ _('Import format') }}">
+                      {% for fmt in import_formats %}
+                        <option value="{{ fmt }}">{% if fmt == 'original' %}{{ _('Keep original') }}{% else %}{{ _('Convert to') }} {{ fmt|upper }}{% endif %}</option>
+                      {% endfor %}
+                    </select>
+                    {% endif %}
+                    <button type="submit" class="btn {{ 'btn-default' if item.in_library else 'btn-primary' }} btn-xs">
+                      <span class="glyphicon glyphicon-import"></span>
+                      {% if item.in_library %}{{ _('Re-import') }}{% else %}{{ _('Import') }}{% endif %}
+                    </button>
+                  </form>
+                  {% endif %}
+                  {% if can_delete %}
+                  <form method="post" action="{{ url_for('kindle_usb.delete_book') }}" onsubmit="return confirm('Remove this book from your Kindle?');" style="display:inline;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="path" value="{{ item.path or item.lpath }}">
+                    <button type="submit" class="btn btn-danger btn-xs" title="{{ _('Remove from Kindle') }}">
+                      <span class="glyphicon glyphicon-trash"></span>
+                    </button>
+                  </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="text-muted" style="margin-bottom: 0;">{{ _('No sideloaded books found on this Kindle yet.') }}</p>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {# Send books from Home Library to Kindle #}
+  <div class="kindle-card">
+    <div class="kindle-header" style="margin-bottom: 14px;">
+      <h3 style="margin: 0;">{{ _('Send from Home Library to Kindle') }}</h3>
+      <form method="get" action="{{ url_for('kindle_usb.index') }}" class="kindle-inline-form">
+        <input type="search" name="q" value="{{ search_query }}" class="form-control input-sm" placeholder="{{ _('Filter library books...') }}">
+        <button type="submit" class="btn btn-default btn-sm">{{ _('Filter') }}</button>
+      </form>
+    </div>
+
+    {% if library_books %}
+      <div class="table-responsive">
+        <table class="table table-hover">
+          <thead>
+            <tr>
+              <th>{{ _('Title') }}</th>
+              <th>{{ _('Authors') }}</th>
+              <th>{{ _('Formats') }}</th>
+              <th>{{ _('Device') }}</th>
+              <th style="min-width: 240px;">{{ _('Convert & Send') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for book in library_books %}
+            <tr>
+              <td>
+                <a href="{{ url_for('web.show_book', book_id=book.id) }}"><strong>{{ book.title }}</strong></a>
+              </td>
+              <td>
+                {% for author in book.authors %}
+                  {{ author.name.replace('|', ',') }}{% if not loop.last %}, {% endif %}
+                {% else %}
+                  —
+                {% endfor %}
+              </td>
+              <td>
+                {% for data in book.data %}
+                  <span class="label label-default">{{ data.format }}</span>
+                {% endfor %}
+              </td>
+              <td>
+                {% if book.id in on_device_ids %}
+                  <span class="kindle-badge-match">{{ _('On Kindle') }}</span>
+                {% else %}
+                  <span class="text-muted">—</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if can_send and connected %}
+                  <form method="post" action="{{ url_for('kindle_usb.send_book', book_id=book.id) }}" class="kindle-inline-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <select name="format" class="form-control input-sm" aria-label="{{ _('Target format') }}">
+                      {% for fmt in send_formats %}
+                        <option value="{{ fmt }}"{% if fmt == 'azw3' %} selected{% endif %}>
+                          {% if fmt == 'azw3' %}AZW3 ({{ _('Recommended') }}){% elif fmt == 'original' %}{{ _('Original') }}{% else %}{{ fmt|upper }}{% endif %}
+                        </option>
+                      {% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-success btn-xs">
+                      <span class="glyphicon glyphicon-send"></span> {{ _('Send') }}
+                    </button>
+                  </form>
+                {% elif not connected %}
+                  <span class="text-muted" style="font-size: 12px;">{{ _('Connect Kindle to send') }}</span>
+                {% else %}
+                  <span class="text-muted" style="font-size: 12px;">{{ _('No permission') }}</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="text-muted" style="margin-bottom: 0;">{{ _('No matching Calibre books found.') }}</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

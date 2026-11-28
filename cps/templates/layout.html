@@ -322,6 +322,12 @@
               <li id="nav_wishlist" {% if page == 'wishlist' %}class="active"{% endif %}>
                 <a href="{{ url_for('wishlist.index') }}"{% if page == 'wishlist' %} aria-current="page"{% endif %}><span class="glyphicon glyphicon-star-empty"></span> {{_('Wishlist')}}</a>
               </li>
+              <li id="nav_kindle_usb" {% if page == 'kindle_usb' %}class="active"{% endif %}>
+                <a href="{{ url_for('kindle_usb.index') }}"{% if page == 'kindle_usb' %} aria-current="page"{% endif %}>
+                  <span class="glyphicon glyphicon-phone"></span> {{_('Kindle USB')}}
+                  <span id="kindle-usb-nav-badge" class="label label-success" style="margin-left: 6px; font-size: 10px;" hidden>USB</span>
+                </a>
+              </li>
               {% endif %}
               {% set secondary_items = sidebar|rejectattr('group', 'equalto', 'primary')|list %}
               {% set secondary_pages = secondary_items|map(attribute='page')|list %}
@@ -480,6 +486,7 @@
     {% block js %}{% endblock %}
     {% if current_user.is_authenticated %}
     <script src="{{ url_for('static', filename='user-profile-data/CWA-profile-updater.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/kindle_usb.js') }}"></script>
     {% endif %}
     <!-- Makes sure filter buttons are only on the title bar of the page when there is no pagination -->
     <script>

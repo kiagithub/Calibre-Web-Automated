@@ -25,6 +25,10 @@ services:
       HARDCOVER_SYNC_SHELF: ${HARDCOVER_SYNC_SHELF:-want-to-read}
       HARDCOVER_SYNC_CONTENT_TYPE: ${HARDCOVER_SYNC_CONTENT_TYPE:-book}
       HARDCOVER_SYNC_INTERVAL_HOURS: ${HARDCOVER_SYNC_INTERVAL_HOURS:-24}
+      KINDLE_BRIDGE_URL: ${KINDLE_BRIDGE_URL:-http://host.docker.internal:8084}
+      KINDLE_BRIDGE_TOKEN: ${KINDLE_BRIDGE_TOKEN:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./data/config:/config
       - ./data/ingest:/cwa-book-ingest

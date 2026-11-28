@@ -39,6 +39,7 @@ def main():
     from .catalog.routes import catalog
     from .wishlist.routes import wishlist
     from .media_api.routes import media_api
+    from .kindle_usb.routes import kindle_usb
     try:
         from .kobo import kobo, get_kobo_activated
         from .kobo_auth import kobo_auth
@@ -93,6 +94,7 @@ def main():
     app.register_blueprint(catalog)
     app.register_blueprint(wishlist)
     app.register_blueprint(media_api)
+    app.register_blueprint(kindle_usb)
 
     from .media.links import library_links
     app.context_processor(lambda: {"library_links": library_links()})

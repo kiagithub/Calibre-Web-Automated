@@ -257,6 +257,30 @@ The token remains server-side and is never rendered into the page. Metadata requ
 
 TMDB attribution: **This product uses the TMDB API but is not endorsed or certified by TMDB.**
 
+### Kindle USB / MTP setup (2024+ Kindles with Docker on macOS)
+
+Home Library includes a **Kindle USB** view (`/kindle/`) plus a live sidebar indicator and book-detail **Send to Kindle (USB)** action. Because Docker Desktop on macOS cannot pass raw USB/MTP devices into a Linux container, a lightweight native host bridge runs on your Mac and talks to the Docker container over `http://host.docker.internal:8084`:
+
+1. Install or upgrade Calibre on your Mac (**Calibre 7.20+** is required for 2024+ MTP Kindles such as the 12th-gen Paperwhite, Colorsoft, and 2024 Scribe):
+
+   ```bash
+   brew upgrade --cask calibre
+   ```
+
+2. Optionally set a shared secret `KINDLE_BRIDGE_TOKEN` in `.env` so only your Home Library container can call the bridge.
+3. Start the Mac host bridge:
+
+   ```bash
+   ./tools/kindle_bridge/run_kindle_bridge.sh
+   ```
+
+   *(To test without a physical Kindle plugged in, run `./tools/kindle_bridge/run_kindle_bridge.sh --mock-dir /tmp/mock-kindle`.)*
+4. Plug your Kindle into your Mac via USB and unlock it. A **Kindle Connected** notification and sidebar `USB` badge appear automatically in Home Library, where you can:
+   - View books on your Kindle and see which ones are already **In Library**.
+   - **Convert & Send** library books directly over USB (`AZW3`, `MOBI`, `PDF`, or original format) using Calibre's `ebook-convert`, including cover thumbnails.
+   - **Import** DRM-free books from your Kindle into Home Library's ingest queue (with optional conversion, e.g., to `EPUB`).
+   - **Remove** books from the Kindle and **Eject** safely.
+
 ## Daily use
 
 ### Add a personal book

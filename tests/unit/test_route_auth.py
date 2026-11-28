@@ -149,6 +149,7 @@ def _routes(relpath):
     "cps/cwa_functions.py", "cps/duplicates.py", "cps/movie_library/routes.py",
     "cps/external_books/routes.py", "cps/catalog/routes.py",
     "cps/wishlist/routes.py", "cps/media_api/routes.py",
+    "cps/kindle_usb/routes.py",
 ])
 def test_every_route_has_an_auth_decorator(relpath):
     missing = [name for name, decos in _routes(relpath)

@@ -522,6 +522,21 @@
                                             </button>
                                         {% endif %}
                                     {% endif %}
+                                    {% if current_user.is_authenticated and (current_user.role_download() or current_user.role_edit() or current_user.role_admin()) %}
+                                        <div id="kindle-usb-detail-group" class="btn-group" role="group" style="display: none;" aria-label="{{ _('Send to Kindle via USB') }}">
+                                            <button id="sendToKindleUsbBtn" type="button" class="btn btn-success dropdown-toggle action-icon-btn"
+                                                    data-toggle="dropdown" aria-haspopup="true" aria-expanded="false"
+                                                    title="{{ _('Send to Kindle (USB)') }}" aria-label="{{ _('Send to Kindle (USB)') }}">
+                                                <span class="glyphicon glyphicon-phone"></span>
+                                            </button>
+                                            <ul class="dropdown-menu" aria-labelledby="sendToKindleUsbBtn">
+                                                <li><a href="#" data-kindle-usb-send data-url="{{ url_for('kindle_usb.send_book', book_id=entry.id) }}" data-format="azw3">{{ _('Send as AZW3 (Recommended)') }}</a></li>
+                                                <li><a href="#" data-kindle-usb-send data-url="{{ url_for('kindle_usb.send_book', book_id=entry.id) }}" data-format="mobi">{{ _('Send as MOBI') }}</a></li>
+                                                <li><a href="#" data-kindle-usb-send data-url="{{ url_for('kindle_usb.send_book', book_id=entry.id) }}" data-format="pdf">{{ _('Send as PDF') }}</a></li>
+                                                <li><a href="#" data-kindle-usb-send data-url="{{ url_for('kindle_usb.send_book', book_id=entry.id) }}" data-format="original">{{ _('Send Original Format') }}</a></li>
+                                            </ul>
+                                        </div>
+                                    {% endif %}
                                     {% endif %}
                                     {% if entry.reader_list and current_user.role_viewer() %}
                                         <a target="_blank"
