@@ -155,6 +155,73 @@ export function setCsrfToken(token: string) {
   cachedCsrf = token;
 }
 
+async function refreshCsrfToken(): Promise<string> {
+  try {
+    const resp = await fetch("/api/v2/auth/csrf", {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (resp.ok) {
+      const data = (await resp.json().catch(() => ({}))) as { csrf_token?: string };
+      if (data.csrf_token) {
+        cachedCsrf = data.csrf_token;
+        return cachedCsrf;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return cachedCsrf;
+}
+
+async function mutateJson<T>(
+  method: "POST" | "PUT" | "DELETE",
+  url: string,
+  body?: Record<string, unknown>,
+  allowRetry = true
+): Promise<T> {
+  if (!cachedCsrf) {
+    await refreshCsrfToken();
+  }
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "X-CSRFToken": cachedCsrf,
+  };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  const resp = await fetch(url, {
+    method,
+    credentials: "same-origin",
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  if (resp.status === 401 || (resp.redirected && resp.url.includes("/login"))) {
+    if (!window.location.pathname.endsWith("/login")) {
+      window.location.href = "/app/login";
+    }
+    throw new Error("Authentication required");
+  }
+
+  const text = await resp.text();
+  if (resp.status === 400 && allowRetry && /csrf/i.test(text)) {
+    await refreshCsrfToken();
+    return mutateJson<T>(method, url, body, false);
+  }
+
+  let data: Record<string, unknown> = {};
+  try {
+    data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    data = {};
+  }
+  if (!resp.ok) {
+    throw new Error(typeof data.error === "string" ? data.error : `HTTP ${resp.status}`);
+  }
+  return data as T;
+}
+
 export async function apiGet<T>(url: string): Promise<T> {
   const resp = await fetch(url, {
     credentials: "same-origin",
@@ -173,53 +240,13 @@ export async function apiGet<T>(url: string): Promise<T> {
 }
 
 export async function apiPost<T>(url: string, body: Record<string, unknown> = {}): Promise<T> {
-  const resp = await fetch(url, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      "X-CSRFToken": cachedCsrf,
-    },
-    body: JSON.stringify(body),
-  });
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok) {
-    throw new Error(data.error || `HTTP ${resp.status}`);
-  }
-  return data as T;
+  return mutateJson<T>("POST", url, body);
 }
 
 export async function apiPut<T>(url: string, body: Record<string, unknown> = {}): Promise<T> {
-  const resp = await fetch(url, {
-    method: "PUT",
-    credentials: "same-origin",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      "X-CSRFToken": cachedCsrf,
-    },
-    body: JSON.stringify(body),
-  });
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok) {
-    throw new Error(data.error || `HTTP ${resp.status}`);
-  }
-  return data as T;
+  return mutateJson<T>("PUT", url, body);
 }
 
 export async function apiDelete<T>(url: string): Promise<T> {
-  const resp = await fetch(url, {
-    method: "DELETE",
-    credentials: "same-origin",
-    headers: {
-      Accept: "application/json",
-      "X-CSRFToken": cachedCsrf,
-    },
-  });
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok) {
-    throw new Error(data.error || `HTTP ${resp.status}`);
-  }
-  return data as T;
+  return mutateJson<T>("DELETE", url);
 }
