@@ -2,7 +2,7 @@ import { ArrowRight, BookOpen, Film, Plus, Tablet } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, type BookCard, type MeResponse, type MovieCard } from "../api";
-import { GhoLibMascot } from "../components/GhoLibMascot";
+import { GhoLibEmoji, GhoLibMascot } from "../components/GhoLibMascot";
 import { BookCoverCard, MoviePosterCard } from "../components/MediaCards";
 
 interface HomeData {
@@ -144,7 +144,9 @@ export function HomePage({
       {/* Recent Books */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold tracking-tight text-white">Recent Books</h2>
+          <h2 className="text-base font-bold tracking-tight text-white inline-flex items-center gap-2">
+            <GhoLibEmoji name="reading" className="w-6 h-6" /> Recent Books
+          </h2>
           <Link
             to="/books"
             className="inline-flex items-center gap-1 text-xs font-medium text-amber-300 hover:text-amber-200 whitespace-nowrap"
@@ -174,7 +176,9 @@ export function HomePage({
       {/* Recent Movies */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold tracking-tight text-white">Recent Movies</h2>
+          <h2 className="text-base font-bold tracking-tight text-white inline-flex items-center gap-2">
+            <GhoLibEmoji name="excited" className="w-6 h-6" /> Recent Movies
+          </h2>
           <Link
             to="/movies"
             className="inline-flex items-center gap-1 text-xs font-medium text-teal-300 hover:text-teal-200 whitespace-nowrap"

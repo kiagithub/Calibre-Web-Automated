@@ -1,7 +1,7 @@
 {
   "name": "GhoLib",
   "short_name": "GhoLib",
-  "description": "Personal library for physical & digital books, movies, and Kindle USB sync.",
+  "description": "Personal library for Calibre eBooks, physical books, movies, and Kindle USB sync.",
   "start_url": "/app/",
   "scope": "/app/",
   "display": "standalone",
@@ -9,9 +9,9 @@
   "theme_color": "#0f1726",
   "icons": [
     {
-      "src": "/app/gholib-logo.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/app/brand/gholib-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any maskable"
     },
     {

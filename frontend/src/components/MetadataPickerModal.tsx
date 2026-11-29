@@ -1,6 +1,7 @@
-import { BookOpen, Check, Loader2, Search, Sparkles, Star, X } from "lucide-react";
+import { BookOpen, Check, Loader2, Search, Star, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPost } from "../api";
+import { GhoLibEmoji } from "./GhoLibMascot";
 
 export interface MetadataCandidate {
   title: string;
@@ -102,7 +103,7 @@ export function MetadataPickerModal({
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-700/70">
           <div>
             <h2 className="text-base font-bold text-white flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-amber-400" />
+              <GhoLibEmoji name="search" className="w-6 h-6" />
               Choose Metadata Version
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">

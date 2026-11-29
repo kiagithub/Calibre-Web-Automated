@@ -11,6 +11,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { apiDelete, apiGet, apiPost } from "../api";
+import { GhoLibEmoji } from "../components/GhoLibMascot";
 
 interface ShelfSummary {
   id: number;
@@ -245,8 +246,9 @@ export function ShelvesPage() {
       {loading ? (
         <div className="text-xs text-slate-400">Loading shelves...</div>
       ) : shelves.length === 0 ? (
-        <div className="rounded-xl bg-[#162133]/80 border border-slate-700/60 p-8 text-center text-xs text-slate-400">
-          No shelves yet. Create your first shelf above, then assign books from any book&apos;s detail page.
+        <div className="rounded-xl bg-[#162133]/80 border border-slate-700/60 p-8 text-center text-xs text-slate-400 space-y-2">
+          <GhoLibEmoji name="sleeping" className="w-16 h-16 mx-auto" />
+          <div>No shelves yet. Create your first shelf above, then assign books from any book&apos;s detail page.</div>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

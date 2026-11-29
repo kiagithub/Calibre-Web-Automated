@@ -44,9 +44,8 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-[#0f1726]">
       <div className="w-full max-w-sm rounded-2xl bg-[#162133] border border-slate-700/70 shadow-2xl p-6 space-y-5">
-        <div className="flex flex-col items-center text-center gap-2">
-          <GhoLibMascot className="w-16 h-16 rounded-2xl shadow-lg shadow-amber-500/15" />
-          <h1 className="text-xl font-bold text-white tracking-tight">Sign in to GhoLib</h1>
+        <div className="flex flex-col items-center text-center gap-1.5">
+          <GhoLibMascot variant="badge" className="w-36 h-36" />
           <p className="text-xs text-slate-400">Your personal books, movies &amp; Kindle library</p>
         </div>
 

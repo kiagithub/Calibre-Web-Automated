@@ -1,6 +1,7 @@
 import { Bookmark, BookOpen, Check, Film, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { apiDelete, apiGet, apiPost, apiPut } from "../api";
+import { GhoLibEmoji } from "../components/GhoLibMascot";
 
 interface WishlistItem {
   id: number;
@@ -104,8 +105,9 @@ export function WishlistPage() {
       {loading ? (
         <div className="text-xs text-slate-400">Loading wishlist...</div>
       ) : items.length === 0 ? (
-        <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-8 text-center text-xs text-slate-400">
-          Your wishlist is empty. Add a book or movie above!
+        <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-8 text-center text-xs text-slate-400 space-y-2">
+          <GhoLibEmoji name="sleeping" className="w-16 h-16 mx-auto" />
+          <div>Your wishlist is empty. Add a book or movie above!</div>
         </div>
       ) : (
         <div className="rounded-xl bg-[#162133]/85 border border-slate-700/60 divide-y divide-slate-800/80">
