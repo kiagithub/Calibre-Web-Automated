@@ -1,21 +1,39 @@
 import { BookOpen, Film, Star, Tablet } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { BookCard, MovieCard } from "../api";
 
 export function BookCoverCard({ book }: { book: BookCard }) {
   const detailPath = `/books/${book.source}/${book.id}`;
+  const [imgSrc, setImgSrc] = useState<string | null>(book.cover_url);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setImgSrc(book.cover_url);
+    setFailed(false);
+  }, [book.cover_url]);
+
+  const handleImgError = () => {
+    if (book.source === "calibre" && imgSrc && !imgSrc.startsWith("/cover/")) {
+      setImgSrc(`/cover/${book.id}/md`);
+    } else {
+      setFailed(true);
+    }
+  };
+
   return (
     <Link
       to={detailPath}
       className="group flex flex-col rounded-xl bg-[#162133]/85 border border-slate-700/50 hover:border-amber-400/60 shadow-lg shadow-black/25 hover:shadow-xl hover:shadow-black/35 transition-all duration-200 overflow-hidden hover:-translate-y-1"
     >
       <div className="relative aspect-[2/3] w-full bg-[#111a29] overflow-hidden">
-        {book.cover_url ? (
+        {imgSrc && !failed ? (
           <img
-            src={book.cover_url}
+            src={imgSrc}
             alt={book.title}
             loading="lazy"
             decoding="async"
+            onError={handleImgError}
             className="h-full w-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
           />
         ) : (
@@ -72,18 +90,35 @@ export function BookCoverCard({ book }: { book: BookCard }) {
 }
 
 export function MoviePosterCard({ movie }: { movie: MovieCard }) {
+  const [imgSrc, setImgSrc] = useState<string | null>(movie.poster_url);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setImgSrc(movie.poster_url);
+    setFailed(false);
+  }, [movie.poster_url]);
+
+  const handleImgError = () => {
+    if (imgSrc && !imgSrc.startsWith("/movies/")) {
+      setImgSrc(`/movies/${movie.id}/poster`);
+    } else {
+      setFailed(true);
+    }
+  };
+
   return (
     <Link
       to={`/movies/${movie.id}`}
       className="group flex flex-col rounded-xl bg-[#162133]/85 border border-slate-700/50 hover:border-teal-400/60 shadow-lg shadow-black/25 hover:shadow-xl hover:shadow-black/35 transition-all duration-200 overflow-hidden hover:-translate-y-1"
     >
       <div className="relative aspect-[2/3] w-full bg-[#111a29] overflow-hidden">
-        {movie.poster_url ? (
+        {imgSrc && !failed ? (
           <img
-            src={movie.poster_url}
+            src={imgSrc}
             alt={movie.title}
             loading="lazy"
             decoding="async"
+            onError={handleImgError}
             className="h-full w-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
           />
         ) : (

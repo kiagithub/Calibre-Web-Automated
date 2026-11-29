@@ -1572,22 +1572,59 @@ def api_highlights_export():
     )
 
 
+def _resolve_calibre_cover_path_threadsafe(book_id: int) -> Path | None:
+    """Resolve a Calibre book's cover.jpg using a read-only sqlite3 query (thread-safe under concurrent image loads)."""
+    book_root = config.get_book_path()
+    if not book_root:
+        return None
+    meta_db = Path(book_root) / "metadata.db"
+    if not meta_db.is_file():
+        return None
+    import sqlite3
+
+    try:
+        conn = sqlite3.connect(f"file:{meta_db}?mode=ro", uri=True, timeout=5.0)
+        try:
+            row = conn.execute("SELECT path, has_cover FROM books WHERE id = ?", (int(book_id),)).fetchone()
+        finally:
+            conn.close()
+        if row and row[0] and row[1]:
+            return Path(book_root) / row[0] / "cover.jpg"
+    except Exception:
+        pass
+    return None
+
+
+def _resolve_app_artwork_path_threadsafe(table: str, col: str, subdir: str, item_id: int) -> Path | None:
+    """Resolve a Movie or ExternalBook artwork file using a read-only sqlite3 query (thread-safe)."""
+    db_path = getattr(ub, "app_DB_path", None)
+    if not db_path or not Path(db_path).is_file():
+        return None
+    import sqlite3
+
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5.0)
+        try:
+            row = conn.execute(f"SELECT {col} FROM {table} WHERE id = ?", (int(item_id),)).fetchone()
+        finally:
+            conn.close()
+        if row and row[0]:
+            return Path(db_path).parent / subdir / row[0]
+    except Exception:
+        pass
+    return None
+
+
 @spa.route("/api/v2/thumb/<kind>/<int:item_id>", methods=["GET"])
 @user_login_required
 def serve_thumb(kind: str, item_id: int):
     source: Path | None = None
     if kind == "calibre":
-        book = calibre_db.session.query(db.Books).filter(db.Books.id == item_id).first()
-        if book and book.has_cover:
-            source = Path(config.get_book_path()) / book.path / "cover.jpg"
+        source = _resolve_calibre_cover_path_threadsafe(item_id)
     elif kind == "personal":
-        book = ub.session.get(ExternalBook, item_id)
-        if book and book.cover_filename:
-            source = Path(ub.app_DB_path).parent / "external_book_covers" / book.cover_filename
+        source = _resolve_app_artwork_path_threadsafe("external_book", "cover_filename", "external_book_covers", item_id)
     elif kind == "movie":
-        movie = ub.session.get(Movie, item_id)
-        if movie and movie.poster_filename:
-            source = Path(ub.app_DB_path).parent / "movie_covers" / movie.poster_filename
+        source = _resolve_app_artwork_path_threadsafe("movie", "poster_filename", "movie_covers", item_id)
     else:
         abort(404)
 
@@ -1596,7 +1633,7 @@ def serve_thumb(kind: str, item_id: int):
         abort(404)
     data, mime = result
     resp = Response(data, mimetype=mime)
-    resp.headers["Cache-Control"] = "public, max-age=604800, immutable"
+    resp.headers["Cache-Control"] = "private, max-age=3600"
     return resp
 
 

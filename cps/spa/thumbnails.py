@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import uuid
 from pathlib import Path
 
 from .. import ub
@@ -47,9 +48,15 @@ def get_or_build_webp_thumbnail(source_path: Path) -> tuple[bytes, str] | None:
             if img.mode not in ("RGB", "RGBA"):
                 img = img.convert("RGB")
             img.thumbnail(THUMB_SIZE, Image.Resampling.LANCZOS)
-            tmp = cached.with_suffix(".tmp")
-            img.save(tmp, format="WEBP", quality=THUMB_QUALITY, method=4)
-            os.replace(tmp, cached)
+            tmp = cached.with_name(f".{cached.name}.{uuid.uuid4().hex[:8]}.tmp")
+            try:
+                img.save(tmp, format="WEBP", quality=THUMB_QUALITY, method=4)
+                os.replace(tmp, cached)
+            finally:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
         return cached.read_bytes(), "image/webp"
     except Exception:
         try:
