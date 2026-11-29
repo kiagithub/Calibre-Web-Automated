@@ -1366,6 +1366,7 @@ def init_db(app_db_path):
     session = Session()
 
     _healthcheck_app_db(app_db_path)
+    from .spa import models as _spa_models  # noqa: F401 — register MediaStatus & MediaReview tables
 
     if os.path.exists(app_db_path):
         Base.metadata.create_all(engine)

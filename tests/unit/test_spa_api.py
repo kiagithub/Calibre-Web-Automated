@@ -255,4 +255,42 @@ def test_cover_proxy_allowlist_blocks_ssrf():
     assert not _is_allowed_cover_url("https://evil-media-amazon.com/steal.jpg")
 
 
+def test_media_review_model_roundtrip(tmp_path):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from cps.spa.models import MediaReview
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'reviews.db'}")
+    MediaReview.__table__.create(bind=engine)
+    Session = sessionmaker(bind=engine)
+    session = Session()
+    try:
+        rev = MediaReview(
+            user_id=1,
+            user_name="kia",
+            media_kind="movie",
+            item_id=7,
+            rating=4.5,
+            verdict="Masterpiece",
+            spoiler_free="Atmospheric sci-fi with incredible sound design.",
+            spoiler_text="The final twist completely reframes Act 1.",
+        )
+        session.add(rev)
+        session.commit()
+
+        loaded = session.query(MediaReview).filter_by(media_kind="movie", item_id=7).first()
+        assert loaded is not None
+        d = loaded.to_dict(current_user_id=1)
+        assert d["is_mine"] is True
+        assert d["rating"] == 4.5
+        assert d["verdict"] == "Masterpiece"
+        assert d["has_spoilers"] is True
+        assert "incredible sound design" in d["spoiler_free"]
+        assert "final twist" in d["spoiler_text"]
+    finally:
+        session.close()
+        engine.dispose()
+
+
+
 

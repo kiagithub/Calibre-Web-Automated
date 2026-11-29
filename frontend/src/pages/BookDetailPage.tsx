@@ -22,6 +22,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { apiDelete, apiGet, apiPost, type BookHighlight, type MeResponse } from "../api";
 import { AddEditBookModal } from "../components/AddEditBookModal";
+import { CompanionReviews } from "../components/CompanionReviews";
 import { MetadataPickerModal } from "../components/MetadataPickerModal";
 import { useCoverAccent } from "../hooks/useCoverAccent";
 
@@ -548,6 +549,8 @@ export function BookDetailPage({
           )}
         </div>
       </div>
+
+      <CompanionReviews kind={book.source} itemId={book.id} title={book.title} />
 
       {highlights.length > 0 && (
         <div className="rounded-2xl bg-[#162133]/90 border border-slate-700/60 p-5 space-y-3">

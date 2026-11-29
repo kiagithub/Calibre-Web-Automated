@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { apiDelete, apiGet, apiPost, type MeResponse } from "../api";
 import { AddEditMovieModal } from "../components/AddEditMovieModal";
+import { CompanionReviews } from "../components/CompanionReviews";
 import { useCoverAccent } from "../hooks/useCoverAccent";
 
 interface MovieDetail {
@@ -316,6 +317,8 @@ export function MovieDetailPage({ me, onUpdated }: { me: MeResponse | null; onUp
           </div>
         </div>
       </div>
+
+      <CompanionReviews kind="movie" itemId={movie.id} title={movie.title} />
 
       {editOpen && (
         <AddEditMovieModal

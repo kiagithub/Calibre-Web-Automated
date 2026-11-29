@@ -46,7 +46,7 @@ from ..movie_library.models import Movie
 from ..usermanagement import user_login_required
 from ..wishlist.models import MediaRequest
 from .jobs import kindle_jobs
-from .models import BOOK_STATUSES, MOVIE_STATUSES, MediaStatus
+from .models import BOOK_STATUSES, MOVIE_STATUSES, MediaReview, MediaStatus
 from .service import (
     companion_deep_links,
     group_book_editions,
@@ -580,6 +580,7 @@ def api_calibre_book_delete(book_id: int):
 
     try:
         ub.session.query(MediaStatus).filter_by(media_kind="calibre", item_id=book_id).delete()
+        ub.session.query(MediaReview).filter_by(media_kind="calibre", item_id=book_id).delete()
         ub.session.query(BookHighlight).filter_by(calibre_book_id=book_id).delete()
         ub.session.commit()
     except Exception:
@@ -799,6 +800,7 @@ def api_personal_book_delete(book_id: int):
     title = book.title or f"Book #{book_id}"
     try:
         ub.session.query(MediaStatus).filter_by(media_kind="personal", item_id=book_id).delete()
+        ub.session.query(MediaReview).filter_by(media_kind="personal", item_id=book_id).delete()
         ub.session.query(BookHighlight).filter_by(external_book_id=book_id).delete()
         ub.session.delete(book)
         ub.session.commit()
@@ -1152,6 +1154,7 @@ def api_movie_delete(movie_id: int):
     title = movie.title or f"Movie #{movie_id}"
     try:
         ub.session.query(MediaStatus).filter_by(media_kind="movie", item_id=movie_id).delete()
+        ub.session.query(MediaReview).filter_by(media_kind="movie", item_id=movie_id).delete()
         ub.session.delete(movie)
         ub.session.commit()
     except Exception as exc:
@@ -2183,3 +2186,85 @@ def api_shelf_remove_book(shelf_id: int, book_id: int):
     ).delete()
     ub.session.commit()
     return jsonify({"ok": True, "shelf_id": shelf_id, "book_id": book_id, "message": f"Removed from '{shelf.name}'."})
+
+
+# ---------------------------------------------------------------------------
+# Companion Reviews (Spoiler-Free + Spoiler Versions for Books & Movies)
+# ---------------------------------------------------------------------------
+
+
+@spa.route("/api/v2/reviews/<kind>/<int:item_id>", methods=["GET"])
+@user_login_required
+def api_reviews_list(kind: str, item_id: int):
+    if kind not in ("calibre", "personal", "movie"):
+        abort(404)
+    uid = int(current_user.id)
+    rows = (
+        ub.session.query(MediaReview)
+        .filter_by(media_kind=kind, item_id=item_id)
+        .order_by(MediaReview.updated_at.desc())
+        .all()
+    )
+    serialized = [r.to_dict(current_user_id=uid) for r in rows]
+    # Keep current user's review at the top
+    serialized.sort(key=lambda item: (0 if item["is_mine"] else 1))
+    my_review = next((r for r in serialized if r["is_mine"]), None)
+    return jsonify({"reviews": serialized, "my_review": my_review})
+
+
+@spa.route("/api/v2/reviews/<kind>/<int:item_id>", methods=["PUT"])
+@user_login_required
+def api_reviews_upsert(kind: str, item_id: int):
+    if kind not in ("calibre", "personal", "movie"):
+        abort(404)
+    payload = request.get_json(silent=True) or {}
+    spoiler_free = str(payload.get("spoiler_free") or "").strip()[:10000]
+    spoiler_text = str(payload.get("spoiler_text") or "").strip()[:15000]
+    verdict = str(payload.get("verdict") or "").strip()[:80]
+
+    raw_rating = payload.get("rating")
+    rating: float | None = None
+    if raw_rating not in (None, ""):
+        try:
+            r_val = float(raw_rating)
+            if 0.5 <= r_val <= 5.0:
+                rating = round(r_val * 2.0) / 2.0
+        except (TypeError, ValueError):
+            rating = None
+
+    if not spoiler_free and not spoiler_text and rating is None and not verdict:
+        return jsonify({"ok": False, "error": "Please add a rating, verdict, or review text."}), 400
+
+    uid = int(current_user.id)
+    uname = str(getattr(current_user, "name", "") or "Reader").strip()[:120]
+    rec = (
+        ub.session.query(MediaReview)
+        .filter_by(user_id=uid, media_kind=kind, item_id=item_id)
+        .first()
+    )
+    if rec is None:
+        rec = MediaReview(
+            user_id=uid,
+            user_name=uname,
+            media_kind=kind,
+            item_id=item_id,
+        )
+        ub.session.add(rec)
+    rec.user_name = uname
+    rec.rating = rating
+    rec.verdict = verdict
+    rec.spoiler_free = spoiler_free
+    rec.spoiler_text = spoiler_text
+    ub.session.commit()
+    return jsonify({"ok": True, "review": rec.to_dict(current_user_id=uid)})
+
+
+@spa.route("/api/v2/reviews/<kind>/<int:item_id>", methods=["DELETE"])
+@user_login_required
+def api_reviews_delete(kind: str, item_id: int):
+    if kind not in ("calibre", "personal", "movie"):
+        abort(404)
+    uid = int(current_user.id)
+    ub.session.query(MediaReview).filter_by(user_id=uid, media_kind=kind, item_id=item_id).delete()
+    ub.session.commit()
+    return jsonify({"ok": True})

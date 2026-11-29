@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, DateTime, Integer, String, UniqueConstraint
+from sqlalchemy import Column, DateTime, Float, Integer, String, Text, UniqueConstraint
 
 from ..ub import Base
 
@@ -40,5 +40,41 @@ class MediaStatus(Base):
             "status": self.status,
             "progress_pct": int(self.progress_pct or 0),
             "finished_at": self.finished_at or "",
+            "updated_at": self.updated_at.isoformat() if self.updated_at else "",
+        }
+
+
+class MediaReview(Base):
+    """Per-user companion review (spoiler-free + spoiler-protected) for books and movies."""
+
+    __tablename__ = "media_review"
+    __table_args__ = (UniqueConstraint("user_id", "media_kind", "item_id", name="uq_media_review_user_item"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, nullable=False, index=True)
+    user_name = Column(String(120), nullable=False, default="")
+    media_kind = Column(String(20), nullable=False, index=True)  # calibre | personal | movie
+    item_id = Column(Integer, nullable=False, index=True)
+    rating = Column(Float, nullable=True)  # 0.5 .. 5.0
+    verdict = Column(String(80), nullable=False, default="")
+    spoiler_free = Column(Text, nullable=False, default="")
+    spoiler_text = Column(Text, nullable=False, default="")
+    created_at = Column(DateTime, nullable=False, default=_utc_now)
+    updated_at = Column(DateTime, nullable=False, default=_utc_now, onupdate=_utc_now)
+
+    def to_dict(self, *, current_user_id: int | None = None) -> dict:
+        return {
+            "id": int(self.id),
+            "user_id": int(self.user_id),
+            "user_name": self.user_name or "Reader",
+            "is_mine": current_user_id is not None and int(self.user_id) == int(current_user_id),
+            "media_kind": self.media_kind,
+            "item_id": int(self.item_id),
+            "rating": float(self.rating) if self.rating is not None else None,
+            "verdict": self.verdict or "",
+            "spoiler_free": self.spoiler_free or "",
+            "spoiler_text": self.spoiler_text or "",
+            "has_spoilers": bool((self.spoiler_text or "").strip()),
+            "created_at": self.created_at.isoformat() if self.created_at else "",
             "updated_at": self.updated_at.isoformat() if self.updated_at else "",
         }
