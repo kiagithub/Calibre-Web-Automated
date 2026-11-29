@@ -892,10 +892,14 @@ def api_movie_create():
         condition=str(payload.get("condition") or "Good").strip()[:40],
         notes=str(payload.get("notes") or "").strip()[:10000],
     )
+    ub.session.add(movie)
+    ub.session.flush()
+
     tmdb_id = payload.get("tmdb_id")
     if tmdb_id:
         try:
-            details = TMDBClient().details(int(tmdb_id))
+            client = TMDBClient()
+            details = client.details(int(tmdb_id))
             if details:
                 for attr in (
                     "title", "original_title", "overview", "release_date", "runtime",
@@ -907,17 +911,18 @@ def api_movie_create():
                 from ..media.artwork import ArtworkStore
 
                 if details.get("poster_url"):
-                    poster_data = TMDBClient().download_poster(details["poster_url"])
-                    if poster_data:
-                        movie.poster_filename = ArtworkStore("movie_covers").save(poster_data)
+                    poster_data, poster_ext = client.download_poster(details["poster_url"])
+                    movie.poster_filename = ArtworkStore(ub.app_DB_path, "movie_covers").stage(
+                        poster_data, poster_ext, f"movie-{movie.id}", max_bytes=8 * 1024 * 1024
+                    )
                 if details.get("backdrop_url"):
-                    bd_data = TMDBClient().download_backdrop(details["backdrop_url"])
-                    if bd_data:
-                        movie.backdrop_filename = ArtworkStore("movie_backdrops").save(bd_data)
+                    bd_data, bd_ext = client.download_backdrop(details["backdrop_url"])
+                    movie.backdrop_filename = ArtworkStore(ub.app_DB_path, "movie_backdrops").stage(
+                        bd_data, bd_ext, f"movie-backdrop-{movie.id}", max_bytes=12 * 1024 * 1024
+                    )
         except Exception as exc:
             log.debug("TMDB enrichment on SPA movie create skipped: %s", exc)
 
-    ub.session.add(movie)
     ub.session.commit()
     return jsonify({"ok": True, "id": int(movie.id), "movie": _serialize_movie_card(movie)}), 201
 
@@ -984,15 +989,30 @@ def api_movie_refresh_metadata(movie_id: int):
                 setattr(movie, attr, details[attr])
         from ..media.artwork import ArtworkStore
 
+        cover_store = ArtworkStore(ub.app_DB_path, "movie_covers")
+        backdrop_store = ArtworkStore(ub.app_DB_path, "movie_backdrops")
+        old_poster = movie.poster_filename
+        old_backdrop = movie.backdrop_filename
+        new_poster = None
+        new_backdrop = None
+
         if details.get("poster_url"):
-            poster_data = client.download_poster(details["poster_url"])
-            if poster_data:
-                movie.poster_filename = ArtworkStore("movie_covers").save(poster_data)
+            poster_data, poster_ext = client.download_poster(details["poster_url"])
+            new_poster = cover_store.stage(
+                poster_data, poster_ext, f"movie-{movie.id}", max_bytes=8 * 1024 * 1024
+            )
+            movie.poster_filename = new_poster
         if details.get("backdrop_url"):
-            bd_data = client.download_backdrop(details["backdrop_url"])
-            if bd_data:
-                movie.backdrop_filename = ArtworkStore("movie_backdrops").save(bd_data)
+            bd_data, bd_ext = client.download_backdrop(details["backdrop_url"])
+            new_backdrop = backdrop_store.stage(
+                bd_data, bd_ext, f"movie-backdrop-{movie.id}", max_bytes=12 * 1024 * 1024
+            )
+            movie.backdrop_filename = new_backdrop
         ub.session.commit()
+        if new_poster and old_poster and old_poster != new_poster:
+            cover_store.delete(old_poster)
+        if new_backdrop and old_backdrop and old_backdrop != new_backdrop:
+            backdrop_store.delete(old_backdrop)
     except Exception as exc:
         ub.session.rollback()
         return jsonify({"ok": False, "error": str(exc)}), 400
