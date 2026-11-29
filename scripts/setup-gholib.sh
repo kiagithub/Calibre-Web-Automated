@@ -3,9 +3,9 @@ set -euo pipefail
 
 # Make required directories for GhoLib runtime
 make_dirs () {
-    install -d -o abc -g abc /app/calibre-web-automated/metadata_change_logs
-    install -d -o abc -g abc /app/calibre-web-automated/metadata_temp
-    install -d -o abc -g abc /cwa-book-ingest
+    install -d -o abc -g abc /app/gholib/metadata_change_logs
+    install -d -o abc -g abc /app/gholib/metadata_temp
+    install -d -o abc -g abc /gholib-ingest
     install -d -o abc -g abc /calibre-library
 }
 

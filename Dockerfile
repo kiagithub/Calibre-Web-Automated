@@ -13,7 +13,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # ==========================================================================
-# STAGE 2: Python & Calibre Dependencies
+# STAGE 2: Python & Calibre CLI Dependencies
 # ==========================================================================
 FROM ghcr.io/linuxserver/baseimage-ubuntu:noble AS dependencies
 
@@ -39,11 +39,11 @@ RUN \
   /lsiopy/bin/python -m ensurepip --upgrade && \
   /lsiopy/bin/pip install -U --no-cache-dir pip wheel
 
-COPY --chown=abc:abc requirements.txt /app/calibre-web-automated/
+COPY --chown=abc:abc requirements.txt /app/gholib/
 RUN \
   /lsiopy/bin/pip install -U --no-cache-dir \
     --find-links https://wheel-index.linuxserver.io/ubuntu/ \
-    -r /app/calibre-web-automated/requirements.txt
+    -r /app/gholib/requirements.txt
 
 RUN \
   mkdir -p /app/calibre && \
@@ -58,7 +58,7 @@ RUN \
   rm -rf /app/calibre/resources/localization/locales /app/calibre/resources/content-server/locales /app/calibre/lib/libQt6WebEngine* 2>/dev/null || true
 
 # ==========================================================================
-# STAGE 3: Lean Final Runtime Image (Zero Node, Zero Unused Daemons)
+# STAGE 3: Lean GhoLib Final Runtime Image (Zero Node, Zero Legacy Daemons)
 # ==========================================================================
 FROM ghcr.io/linuxserver/baseimage-ubuntu:noble
 
@@ -115,15 +115,15 @@ RUN \
   apt-get -y autoremove && \
   rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/* /root/.cache
 
-COPY --chown=abc:abc . /app/calibre-web-automated/
-COPY --from=frontend-builder --chown=abc:abc /frontend/dist /app/calibre-web-automated/cps/static/spa
+COPY --chown=abc:abc . /app/gholib/
+COPY --from=frontend-builder --chown=abc:abc /frontend/dist /app/gholib/cps/static/spa
 
 RUN \
-  cp -R /app/calibre-web-automated/root/* / && \
-  rm -rf /app/calibre-web-automated/root/ /app/calibre-web-automated/frontend/ && \
-  chmod +x /app/calibre-web-automated/scripts/setup-cwa.sh && \
-  /app/calibre-web-automated/scripts/setup-cwa.sh && \
-  echo "$VERSION" >| /app/CWA_RELEASE && \
+  cp -R /app/gholib/root/* / && \
+  rm -rf /app/gholib/root/ /app/gholib/frontend/ && \
+  chmod +x /app/gholib/scripts/setup-gholib.sh && \
+  /app/gholib/scripts/setup-gholib.sh && \
+  echo "$VERSION" >| /app/GHOLIB_RELEASE && \
   echo "$CALIBRE_RELEASE" > /CALIBRE_RELEASE
 
 ENV CALIBRE_CONFIG_DIR=/config/.config/calibre
@@ -131,8 +131,8 @@ ENV CALIBRE_CONFIG_DIR=/config/.config/calibre
 WORKDIR /config
 EXPOSE 8083
 VOLUME /config
-VOLUME /cwa-book-ingest
+VOLUME /gholib-ingest
 VOLUME /calibre-library
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=60s --retries=3 \
-  CMD curl -fsL --connect-timeout 1 --max-time 2 http://localhost:${CWA_PORT_OVERRIDE:-8083}/ || curl -fsL -k --connect-timeout 1 --max-time 2 https://localhost:${CWA_PORT_OVERRIDE:-8083}/ || exit 1
+  CMD curl -fsL --connect-timeout 1 --max-time 2 http://localhost:${GHOLIB_PORT:-8083}/ || curl -fsL -k --connect-timeout 1 --max-time 2 https://localhost:${GHOLIB_PORT:-8083}/ || exit 1

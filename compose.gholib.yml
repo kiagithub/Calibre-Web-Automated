@@ -26,7 +26,7 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - ${GHOLIB_DATA_DIR:-./data}/config:/config
-      - ${GHOLIB_DATA_DIR:-./data}/ingest:/cwa-book-ingest
+      - ${GHOLIB_DATA_DIR:-./data}/ingest:/gholib-ingest
       - ${GHOLIB_DATA_DIR:-./data}/calibre-library:/calibre-library
     ports:
       - "${LIBRARY_BIND_HOST:-0.0.0.0}:${LIBRARY_PORT:-8083}:8083"

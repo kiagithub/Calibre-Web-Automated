@@ -4,11 +4,11 @@
 export CALIBRE_DBPATH=/config
 
 exec \
-    s6-notifyoncheck -d -n 300 -w 1000 -c "nc -z localhost ${CWA_PORT_OVERRIDE:-8083}" \
+    s6-notifyoncheck -d -n 300 -w 1000 -c "nc -z localhost ${GHOLIB_PORT:-8083}" \
         s6-setuidgid abc \
         /lsiopy/bin/gunicorn \
-            --chdir /app/calibre-web-automated \
-            --bind "0.0.0.0:${CWA_PORT_OVERRIDE:-8083}" \
+            --chdir /app/gholib \
+            --bind "0.0.0.0:${GHOLIB_PORT:-8083}" \
             --workers 1 \
             --threads 8 \
             --worker-class gthread \
