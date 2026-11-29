@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import html
 import re
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -852,18 +853,29 @@ def api_personal_book_create():
         except (TypeError, ValueError):
             pass
 
-    cover_url = str(payload.get("cover_url") or "").strip()
-    if cover_url.startswith(("http://", "https://")):
-        try:
-            from ..external_books import covers as ext_covers
-
-            staged = ext_covers.download_cover(cover_url)
-            if staged:
-                book.cover_filename = staged
-        except Exception:
-            pass
-
     ub.session.add(book)
+    ub.session.flush()
+
+    cover_url = str(payload.get("cover_url") or "").strip()
+    if cover_url.startswith(("http://", "https://")) and _is_allowed_cover_url(cover_url):
+        try:
+            from ..media.artwork import ArtworkStore
+
+            clean_url = cover_url.replace("&edge=curl", "").replace("http://books.google.com/", "https://books.google.com/")
+            fetched = _fetch_cover_bytes(clean_url)
+            if fetched is None and "&fife=" in clean_url:
+                fetched = _fetch_cover_bytes(re.sub(r"&fife=[^&]+", "", clean_url))
+            if fetched is not None:
+                data, mime = fetched
+                ext_map = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+                ext = ext_map.get(mime)
+                if ext:
+                    book.cover_filename = ArtworkStore(ub.app_DB_path, "external_book_covers").stage(
+                        data, ext, f"book-{book.id}", max_bytes=8 * 1024 * 1024
+                    )
+        except Exception as exc:
+            log.debug("Personal book cover download skipped: %s", exc)
+
     ub.session.commit()
     return jsonify({"ok": True, "id": int(book.id), "book": _serialize_personal_card(book)}), 201
 
@@ -1350,6 +1362,8 @@ def _serialize_wishlist_item(r: MediaRequest) -> dict[str, Any]:
         else "",
         "identifiers": idents,
         "release_date": str(idents.get("release_date") or idents.get("pubdate") or ""),
+        "overview": str(idents.get("overview") or ""),
+        "publisher": str(idents.get("publisher") or ""),
         "metadata_provider": r.metadata_provider or "",
         "metadata_id": r.metadata_id or "",
         "metadata_url": r.metadata_url or "",
@@ -1413,8 +1427,15 @@ def api_wishlist_create():
                         identifiers["imdb_id"] = str(details["imdb_id"])
                     if details.get("release_date"):
                         identifiers["release_date"] = str(details["release_date"])
+                    if details.get("overview"):
+                        identifiers["overview"] = str(details["overview"])[:2000]
         except Exception as exc:
             log.debug("TMDB enrichment for wishlist item skipped: %s", exc)
+
+    if payload.get("overview") and "overview" not in identifiers:
+        identifiers["overview"] = re.sub(r"<[^>]+>", " ", str(payload["overview"])).strip()[:2000]
+    if payload.get("publisher") and "publisher" not in identifiers:
+        identifiers["publisher"] = str(payload["publisher"]).strip()[:200]
 
     if payload.get("release_date") and "release_date" not in identifiers:
         identifiers["release_date"] = str(payload["release_date"]).strip()[:20]
@@ -1507,6 +1528,7 @@ def api_serve_movie_backdrop(movie_id: int):
     return serve_artwork(ArtworkStore(ub.app_DB_path, "movie_backdrops"), movie.backdrop_filename if movie else None)
 
 
+@spa.route("/books/personal/<int:book_id>/cover", methods=["GET"])
 @spa.route("/external-books/<int:book_id>/cover", methods=["GET"])
 @user_login_required
 def api_serve_personal_book_cover(book_id: int):
@@ -2355,14 +2377,32 @@ def api_community_reviews_fetch(kind: str, item_id: int):
         except Exception as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400
     else:
-        # For books, pull editorial/community overview snippets from Google Books / Open Library / Amazon
+        # For both Calibre eBooks and Physical/Personal books, pull editorial/community descriptions smoothly
         from ..kindle_usb.service import search_metadata_candidates
 
-        cands = search_metadata_candidates(title=title, authors=authors, limit=8)
+        asin_hint = ""
+        fallback_desc = ""
+        if kind == "personal":
+            ext_book = ub.session.get(ExternalBook, item_id)
+            if ext_book is not None:
+                asin_hint = (ext_book.asin or "").strip()
+                fallback_desc = html.unescape(re.sub(r"<[^>]+>", " ", ext_book.description or "")).strip()
+
+        cands = search_metadata_candidates(title=title, authors=authors, asin=asin_hint, timeout=10, limit=12)
+        if not cands and authors:
+            # Retry with title-only query if author formatting prevented matches
+            cands = search_metadata_candidates(title=title, authors=[], asin=asin_hint, timeout=10, limit=12)
+
+        seen_snippets: set[str] = set()
         for idx, c in enumerate(cands):
-            desc = re.sub(r"<[^>]+>", " ", str(c.get("description") or "")).strip()
+            desc = html.unescape(re.sub(r"<[^>]+>", " ", str(c.get("description") or ""))).strip()
+            desc = re.sub(r"\s+", " ", desc)
             if len(desc) < 40:
                 continue
+            sig = desc[:120].lower()
+            if sig in seen_snippets:
+                continue
+            seen_snippets.add(sig)
             raw_reviews.append(
                 {
                     "external_id": f"{c.get('source_id') or 'book'}-{idx}",
@@ -2372,6 +2412,18 @@ def api_community_reviews_fetch(kind: str, item_id: int):
                     "content": desc[:2500],
                     "url": str(c.get("url") or ""),
                     "published_at": str(c.get("publishedDate") or "")[:10],
+                }
+            )
+        if not raw_reviews and len(fallback_desc) >= 40:
+            raw_reviews.append(
+                {
+                    "external_id": "local-synopsis-0",
+                    "source": "Book Synopsis",
+                    "author": "Publisher Overview",
+                    "rating": None,
+                    "content": fallback_desc[:2500],
+                    "url": "",
+                    "published_at": "",
                 }
             )
 
