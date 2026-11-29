@@ -1,13 +1,16 @@
 import {
   ArrowLeft,
   BookOpen,
+  Check,
   Download,
   Edit3,
   ExternalLink,
   Layers,
+  Library,
   ListFilter,
   Loader2,
   Mail,
+  Plus,
   Quote,
   RefreshCw,
   Send,
@@ -32,6 +35,7 @@ interface BookDetail {
   publisher: string;
   pubdate: string;
   tags: string[];
+  shelves?: { id: number; name: string; is_public?: boolean }[];
   series: string;
   series_index?: number | string | null;
   rating: number | null;
@@ -83,6 +87,9 @@ export function BookDetailPage({
   const [deleting, setDeleting] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [allShelves, setAllShelves] = useState<{ id: number; name: string; can_edit: boolean }[]>([]);
+  const [shelfMenuOpen, setShelfMenuOpen] = useState(false);
+  const [newShelfName, setNewShelfName] = useState("");
 
   const load = useCallback(() => {
     if (!source || !id) return;
@@ -91,6 +98,11 @@ export function BookDetailPage({
     apiGet<{ highlights: BookHighlight[] }>(`/api/v2/highlights?${param}`)
       .then((res) => setHighlights(res.highlights))
       .catch(() => {});
+    if (source === "calibre") {
+      apiGet<{ shelves: { id: number; name: string; can_edit: boolean }[] }>("/api/v2/shelves")
+        .then((res) => setAllShelves(res.shelves || []))
+        .catch(() => {});
+    }
   }, [source, id]);
 
   useEffect(() => {
@@ -171,6 +183,38 @@ export function BookDetailPage({
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : "Delete failed");
       setDeleting(false);
+    }
+  };
+
+  const handleToggleShelf = async (shelfId: number, assigned: boolean) => {
+    if (!book || book.source !== "calibre") return;
+    try {
+      if (assigned) {
+        const res = await apiDelete<{ message: string }>(`/api/v2/shelves/${shelfId}/books/${book.id}`);
+        setStatusMsg(res.message);
+      } else {
+        const res = await apiPost<{ message: string }>(`/api/v2/shelves/${shelfId}/books/${book.id}`);
+        setStatusMsg(res.message);
+      }
+      load();
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Shelf update failed");
+    }
+  };
+
+  const handleCreateAndAssignShelf = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!book || book.source !== "calibre" || !newShelfName.trim()) return;
+    try {
+      const created = await apiPost<{ ok: boolean; shelf: { id: number; name: string } }>("/api/v2/shelves", {
+        name: newShelfName.trim(),
+      });
+      await apiPost(`/api/v2/shelves/${created.shelf.id}/books/${book.id}`);
+      setNewShelfName("");
+      setStatusMsg(`Added to new shelf '${created.shelf.name}'.`);
+      load();
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Could not create shelf");
     }
   };
 
@@ -395,6 +439,73 @@ export function BookDetailPage({
           {statusMsg && (
             <div className="text-xs text-emerald-300 inline-flex items-center gap-1.5">
               <Send className="w-3.5 h-3.5 shrink-0" /> {statusMsg}
+            </div>
+          )}
+
+          {book.source === "calibre" && (
+            <div className="pt-1 flex flex-wrap items-center gap-2 text-xs relative">
+              <span className="inline-flex items-center gap-1 text-slate-400 font-medium">
+                <Library className="w-3.5 h-3.5" /> Shelves:
+              </span>
+              {(book.shelves || []).map((sh) => (
+                <Link
+                  key={sh.id}
+                  to={`/shelves/${sh.id}`}
+                  className="inline-flex items-center px-2.5 py-1 rounded-full bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 border border-amber-400/35 leading-none"
+                >
+                  {sh.name}
+                </Link>
+              ))}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShelfMenuOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0f1726]/85 hover:bg-slate-800 text-slate-200 border border-slate-600/70 leading-none"
+                >
+                  <Plus className="w-3 h-3" /> Shelf
+                </button>
+                {shelfMenuOpen && (
+                  <div className="absolute left-0 mt-1.5 w-60 rounded-xl bg-[#162133] border border-slate-700 shadow-2xl p-2.5 z-30 space-y-2">
+                    <div className="max-h-44 overflow-y-auto space-y-1">
+                      {allShelves.filter((s) => s.can_edit).length === 0 ? (
+                        <div className="text-[11px] text-slate-400 px-1 py-1">No shelves yet. Create one below.</div>
+                      ) : (
+                        allShelves
+                          .filter((s) => s.can_edit)
+                          .map((sh) => {
+                            const assigned = (book.shelves || []).some((bs) => bs.id === sh.id);
+                            return (
+                              <button
+                                key={sh.id}
+                                type="button"
+                                onClick={() => handleToggleShelf(sh.id, assigned)}
+                                className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-left text-xs hover:bg-slate-800/80 text-slate-200"
+                              >
+                                <span className="truncate">{sh.name}</span>
+                                {assigned && <Check className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                              </button>
+                            );
+                          })
+                      )}
+                    </div>
+                    <form onSubmit={handleCreateAndAssignShelf} className="flex items-center gap-1.5 pt-1.5 border-t border-slate-700/70">
+                      <input
+                        type="text"
+                        value={newShelfName}
+                        onChange={(e) => setNewShelfName(e.target.value)}
+                        placeholder="New shelf..."
+                        className="flex-1 min-w-0 h-7 px-2 rounded-md bg-[#0f1726] border border-slate-700 text-[11px] text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400/70"
+                      />
+                      <button
+                        type="submit"
+                        className="h-7 px-2 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold text-[11px]"
+                      >
+                        Add
+                      </button>
+                    </form>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

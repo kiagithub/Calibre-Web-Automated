@@ -15,6 +15,7 @@ export interface MetadataCandidate {
   series_index?: number | string | null;
   rating: number | null;
   cover: string;
+  cover_proxy_url?: string;
   identifiers: Record<string, string>;
   url: string;
   source_id: string;
@@ -174,8 +175,13 @@ export function MetadataPickerModal({
                   }`}
                 >
                   <div className="w-16 h-24 shrink-0 rounded-lg overflow-hidden bg-slate-900 border border-slate-700/70">
-                    {cand.cover ? (
-                      <img src={cand.cover} alt={cand.title} className="w-full h-full object-cover" loading="lazy" />
+                    {cand.cover_proxy_url || cand.cover ? (
+                      <img
+                        src={cand.cover_proxy_url || cand.cover}
+                        alt={cand.title}
+                        className="w-full h-full object-cover"
+                        loading="lazy"
+                      />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-slate-600">
                         <BookOpen className="w-5 h-5" />

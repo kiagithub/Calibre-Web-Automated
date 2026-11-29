@@ -4,6 +4,7 @@ import {
   ExternalLink,
   Film,
   Home,
+  Library,
   Loader2,
   LogOut,
   MapPin,
@@ -131,10 +132,16 @@ export function Layout({
             <span className="text-xs text-slate-400 tabular-nums shrink-0">{me.counts.highlights}</span>
           )}
         </NavLink>
+        <NavLink to="/shelves" className={navLinkClass} onClick={() => setSidebarOpen(false)}>
+          <span className="inline-flex items-center gap-2.5 min-w-0">
+            <Library className="w-4 h-4 shrink-0" />
+            <span className="truncate">Shelves</span>
+          </span>
+        </NavLink>
         <NavLink to="/locations" className={navLinkClass} onClick={() => setSidebarOpen(false)}>
           <span className="inline-flex items-center gap-2.5 min-w-0">
             <MapPin className="w-4 h-4 shrink-0" />
-            <span className="truncate">Shelves</span>
+            <span className="truncate">Locations</span>
           </span>
         </NavLink>
         <NavLink to="/wishlist" className={navLinkClass} onClick={() => setSidebarOpen(false)}>

@@ -11,8 +11,10 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, urlparse
 
 import bleach
+import requests
 from flask import Blueprint, Response, abort, current_app, jsonify, request, send_from_directory, url_for
 from flask_wtf.csrf import generate_csrf
 from sqlalchemy.orm import joinedload
@@ -384,6 +386,16 @@ def api_calibre_book_detail(book_id: int):
 
     authors = [a.name.replace("|", ",") for a in (book.authors or [])]
     st = ub.session.query(MediaStatus).filter_by(media_kind="calibre", item_id=book_id).first()
+    shelf_rows = (
+        ub.session.query(ub.Shelf)
+        .join(ub.BookShelf, ub.BookShelf.shelf == ub.Shelf.id)
+        .filter(
+            ub.BookShelf.book_id == book_id,
+            (ub.Shelf.user_id == current_user.id) | (ub.Shelf.is_public == 1),
+        )
+        .order_by(ub.Shelf.name.asc())
+        .all()
+    )
 
     return jsonify(
         {
@@ -395,6 +407,7 @@ def api_calibre_book_detail(book_id: int):
             "publisher": book.publishers[0].name if book.publishers else "",
             "pubdate": pubdate,
             "tags": [t.name for t in (book.tags or [])],
+            "shelves": [{"id": int(s.id), "name": s.name, "is_public": bool(s.is_public)} for s in shelf_rows],
             "series": book.series[0].name if book.series else "",
             "series_index": book.series_index if book.series else None,
             "rating": round(book.ratings[0].rating / 2.0, 1) if (book.ratings and book.ratings[0].rating) else None,
@@ -486,7 +499,70 @@ def api_calibre_book_metadata_candidates(book_id: int):
     result = list_calibre_book_metadata_candidates(book, query_override=query_override)
     for cand in result["candidates"]:
         cand["description_preview"] = re.sub(r"<[^>]+>", " ", cand.get("description") or "").strip()[:260]
+        raw_cover = str(cand.get("cover") or "").strip()
+        if raw_cover.startswith(("http://", "https://")):
+            cand["cover_proxy_url"] = f"/api/v2/cover-proxy?url={quote(raw_cover, safe='')}"
+        else:
+            cand["cover_proxy_url"] = ""
     return jsonify({"ok": True, **result})
+
+
+_ALLOWED_COVER_HOST_SUFFIXES = (
+    "media-amazon.com",
+    "ssl-images-amazon.com",
+    "images-amazon.com",
+    "books.google.com",
+    "googleusercontent.com",
+    "openlibrary.org",
+    "hardcover.app",
+    "gr-assets.com",
+    "image.tmdb.org",
+    "cloudfront.net",
+)
+
+
+def _is_allowed_cover_url(raw_url: str) -> bool:
+    try:
+        parsed = urlparse(raw_url)
+    except Exception:
+        return False
+    if parsed.scheme not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return False
+    return any(host == suffix or host.endswith(f".{suffix}") for suffix in _ALLOWED_COVER_HOST_SUFFIXES)
+
+
+@spa.route("/api/v2/cover-proxy", methods=["GET"])
+@user_login_required
+def api_cover_proxy():
+    raw_url = (request.args.get("url") or "").strip()
+    if not _is_allowed_cover_url(raw_url):
+        abort(400)
+    clean_url = raw_url.replace("&edge=curl", "").replace("http://books.google.com/", "https://books.google.com/")
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    }
+    try:
+        resp = requests.get(clean_url, headers=headers, timeout=6, allow_redirects=True)
+    except Exception:
+        abort(502)
+    if resp.status_code != 200 or not resp.content or len(resp.content) > 5 * 1024 * 1024:
+        abort(404)
+    data = resp.content
+    if data.startswith(b"\xff\xd8\xff"):
+        mime = "image/jpeg"
+    elif data.startswith(b"\x89PNG\r\n\x1a\n"):
+        mime = "image/png"
+    elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        mime = "image/webp"
+    elif data[:6] in (b"GIF87a", b"GIF89a"):
+        mime = "image/gif"
+    else:
+        abort(415)
+    return Response(data, mimetype=mime, headers={"Cache-Control": "public, max-age=3600"})
 
 
 @spa.route("/api/v2/books/calibre/<int:book_id>/refresh-metadata", methods=["POST"])
@@ -1502,3 +1578,241 @@ def serve_thumb(kind: str, item_id: int):
     resp = Response(data, mimetype=mime)
     resp.headers["Cache-Control"] = "public, max-age=604800, immutable"
     return resp
+
+
+# ---------------------------------------------------------------------------
+# Virtual Shelves / Collections (compatible with Calibre-Web ub.Shelf)
+# ---------------------------------------------------------------------------
+
+
+def _visible_shelves_query():
+    return (
+        ub.session.query(ub.Shelf)
+        .filter((ub.Shelf.user_id == current_user.id) | (ub.Shelf.is_public == 1))
+        .order_by(ub.Shelf.name.asc())
+    )
+
+
+def _can_modify_shelf(shelf: ub.Shelf) -> bool:
+    if shelf.user_id == current_user.id:
+        return True
+    if shelf.is_public and (current_user.role_edit_shelfs() or current_user.role_admin()):
+        return True
+    return bool(current_user.role_admin())
+
+
+@spa.route("/api/v2/shelves", methods=["GET"])
+@user_login_required
+def api_shelves_list():
+    shelves = _visible_shelves_query().all()
+    shelf_ids = [s.id for s in shelves]
+    links_by_shelf: dict[int, list[int]] = defaultdict(list)
+    if shelf_ids:
+        rows = (
+            ub.session.query(ub.BookShelf)
+            .filter(ub.BookShelf.shelf.in_(shelf_ids))
+            .order_by(ub.BookShelf.order.asc(), ub.BookShelf.date_added.desc())
+            .all()
+        )
+        for r in rows:
+            links_by_shelf[int(r.shelf)].append(int(r.book_id))
+
+    all_preview_ids: set[int] = set()
+    for bids in links_by_shelf.values():
+        all_preview_ids.update(bids[:4])
+    has_cover_ids: set[int] = set()
+    if all_preview_ids:
+        cover_rows = (
+            calibre_db.session.query(db.Books.id, db.Books.has_cover)
+            .filter(db.Books.id.in_(list(all_preview_ids)))
+            .all()
+        )
+        has_cover_ids = {int(bid) for bid, hc in cover_rows if hc}
+
+    items = []
+    for s in shelves:
+        bids = links_by_shelf.get(int(s.id), [])
+        previews = [f"/api/v2/thumb/calibre/{bid}" for bid in bids[:4] if bid in has_cover_ids]
+        items.append(
+            {
+                "id": int(s.id),
+                "name": s.name,
+                "is_public": bool(s.is_public),
+                "is_owner": int(s.user_id) == int(current_user.id),
+                "can_edit": _can_modify_shelf(s),
+                "book_count": len(bids),
+                "book_ids": bids,
+                "preview_covers": previews,
+            }
+        )
+    return jsonify({"shelves": items})
+
+
+@spa.route("/api/v2/shelves", methods=["POST"])
+@user_login_required
+def api_shelves_create():
+    payload = request.get_json(silent=True) or {}
+    name = str(payload.get("name") or "").strip()[:120]
+    if not name:
+        return jsonify({"ok": False, "error": "Shelf name is required."}), 400
+    is_public = 1 if (payload.get("is_public") and (current_user.role_edit_shelfs() or current_user.role_admin())) else 0
+    existing = (
+        ub.session.query(ub.Shelf)
+        .filter(ub.Shelf.name == name, ub.Shelf.user_id == current_user.id)
+        .first()
+    )
+    if existing:
+        return jsonify({"ok": False, "error": f"You already have a shelf named '{name}'."}), 400
+    shelf = ub.Shelf(name=name, is_public=is_public, user_id=current_user.id)
+    ub.session.add(shelf)
+    ub.session.commit()
+    return jsonify(
+        {
+            "ok": True,
+            "shelf": {
+                "id": int(shelf.id),
+                "name": shelf.name,
+                "is_public": bool(shelf.is_public),
+                "is_owner": True,
+                "can_edit": True,
+                "book_count": 0,
+                "book_ids": [],
+                "preview_covers": [],
+            },
+        }
+    ), 201
+
+
+@spa.route("/api/v2/shelves/<int:shelf_id>", methods=["GET"])
+@user_login_required
+def api_shelf_detail(shelf_id: int):
+    shelf = ub.session.get(ub.Shelf, shelf_id)
+    if shelf is None or (shelf.user_id != current_user.id and not shelf.is_public):
+        abort(404)
+    links = (
+        ub.session.query(ub.BookShelf)
+        .filter(ub.BookShelf.shelf == shelf_id)
+        .order_by(ub.BookShelf.order.asc(), ub.BookShelf.date_added.desc())
+        .all()
+    )
+    ordered_ids = [int(l.book_id) for l in links]
+    books_by_id: dict[int, Any] = {}
+    if ordered_ids:
+        rows = (
+            calibre_db.session.query(db.Books)
+            .options(joinedload(db.Books.authors), joinedload(db.Books.data), joinedload(db.Books.ratings))
+            .filter(db.Books.id.in_(ordered_ids))
+            .all()
+        )
+        books_by_id = {int(b.id): b for b in rows}
+
+    status_map = {
+        int(r.item_id): r.status
+        for r in ub.session.query(MediaStatus).filter(MediaStatus.media_kind == "calibre").all()
+    }
+    books = []
+    for bid in ordered_ids:
+        b = books_by_id.get(bid)
+        if b is None:
+            continue
+        books.append(
+            {
+                "id": int(b.id),
+                "source": "calibre",
+                "title": b.title,
+                "authors": [a.name.replace("|", ",") for a in (b.authors or [])],
+                "cover_url": f"/api/v2/thumb/calibre/{b.id}" if b.has_cover else None,
+                "formats": [str(d.format).upper() for d in (b.data or [])],
+                "rating": round(b.ratings[0].rating / 2.0, 1) if (b.ratings and b.ratings[0].rating) else None,
+                "status": status_map.get(int(b.id), "unread"),
+            }
+        )
+    return jsonify(
+        {
+            "id": int(shelf.id),
+            "name": shelf.name,
+            "is_public": bool(shelf.is_public),
+            "is_owner": int(shelf.user_id) == int(current_user.id),
+            "can_edit": _can_modify_shelf(shelf),
+            "books": books,
+        }
+    )
+
+
+@spa.route("/api/v2/shelves/<int:shelf_id>", methods=["PUT"])
+@user_login_required
+def api_shelf_update(shelf_id: int):
+    shelf = ub.session.get(ub.Shelf, shelf_id)
+    if shelf is None:
+        abort(404)
+    if not _can_modify_shelf(shelf):
+        abort(403)
+    payload = request.get_json(silent=True) or {}
+    if "name" in payload:
+        new_name = str(payload.get("name") or "").strip()[:120]
+        if not new_name:
+            return jsonify({"ok": False, "error": "Shelf name cannot be empty."}), 400
+        shelf.name = new_name
+    if "is_public" in payload and (current_user.role_edit_shelfs() or current_user.role_admin()):
+        shelf.is_public = 1 if payload.get("is_public") else 0
+    ub.session.commit()
+    return jsonify({"ok": True, "id": int(shelf.id), "name": shelf.name, "is_public": bool(shelf.is_public)})
+
+
+@spa.route("/api/v2/shelves/<int:shelf_id>", methods=["DELETE"])
+@user_login_required
+def api_shelf_delete(shelf_id: int):
+    shelf = ub.session.get(ub.Shelf, shelf_id)
+    if shelf is None:
+        abort(404)
+    if not _can_modify_shelf(shelf):
+        abort(403)
+    name = shelf.name
+    ub.session.query(ub.BookShelf).filter(ub.BookShelf.shelf == shelf_id).delete()
+    ub.session.delete(shelf)
+    ub.session.commit()
+    return jsonify({"ok": True, "message": f"Deleted shelf '{name}'."})
+
+
+@spa.route("/api/v2/shelves/<int:shelf_id>/books/<int:book_id>", methods=["POST"])
+@user_login_required
+def api_shelf_add_book(shelf_id: int, book_id: int):
+    shelf = ub.session.get(ub.Shelf, shelf_id)
+    if shelf is None:
+        abort(404)
+    if not _can_modify_shelf(shelf):
+        abort(403)
+    book = calibre_db.session.query(db.Books).filter(db.Books.id == book_id).first()
+    if book is None:
+        abort(404)
+    exists = (
+        ub.session.query(ub.BookShelf)
+        .filter(ub.BookShelf.shelf == shelf_id, ub.BookShelf.book_id == book_id)
+        .first()
+    )
+    if exists is None:
+        max_order = (
+            ub.session.query(ub.BookShelf.order)
+            .filter(ub.BookShelf.shelf == shelf_id)
+            .order_by(ub.BookShelf.order.desc())
+            .first()
+        )
+        next_order = (int(max_order[0]) + 1) if (max_order and max_order[0] is not None) else 1
+        ub.session.add(ub.BookShelf(shelf=shelf_id, book_id=book_id, order=next_order))
+        ub.session.commit()
+    return jsonify({"ok": True, "shelf_id": shelf_id, "book_id": book_id, "message": f"Added to '{shelf.name}'."})
+
+
+@spa.route("/api/v2/shelves/<int:shelf_id>/books/<int:book_id>", methods=["DELETE"])
+@user_login_required
+def api_shelf_remove_book(shelf_id: int, book_id: int):
+    shelf = ub.session.get(ub.Shelf, shelf_id)
+    if shelf is None:
+        abort(404)
+    if not _can_modify_shelf(shelf):
+        abort(403)
+    ub.session.query(ub.BookShelf).filter(
+        ub.BookShelf.shelf == shelf_id, ub.BookShelf.book_id == book_id
+    ).delete()
+    ub.session.commit()
+    return jsonify({"ok": True, "shelf_id": shelf_id, "book_id": book_id, "message": f"Removed from '{shelf.name}'."})

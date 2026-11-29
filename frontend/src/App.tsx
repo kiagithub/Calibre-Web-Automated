@@ -12,6 +12,7 @@ import { KindlePage } from "./pages/KindlePage";
 import { LocationsPage } from "./pages/LocationsPage";
 import { MovieDetailPage } from "./pages/MovieDetailPage";
 import { MoviesPage } from "./pages/MoviesPage";
+import { ShelvesPage } from "./pages/ShelvesPage";
 import { WishlistPage } from "./pages/WishlistPage";
 
 export function App() {
@@ -127,6 +128,8 @@ export function App() {
             path="highlights"
             element={<HighlightsPage kindleConnected={kindleConnected} onCountChange={refreshMe} />}
           />
+          <Route path="shelves" element={<ShelvesPage />} />
+          <Route path="shelves/:id" element={<ShelvesPage />} />
           <Route path="locations" element={<LocationsPage key={refreshTick} />} />
           <Route path="wishlist" element={<WishlistPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

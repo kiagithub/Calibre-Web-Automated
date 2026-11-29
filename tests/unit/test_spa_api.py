@@ -243,3 +243,16 @@ def test_unrelated_book_title_is_rejected_for_house_of_government():
     assert _score_metadata_record(real_match, want, ["Yuri Slezkine"], provider_rank=0) > 60
 
 
+def test_cover_proxy_allowlist_blocks_ssrf():
+    from cps.spa.routes import _is_allowed_cover_url
+
+    assert _is_allowed_cover_url("https://m.media-amazon.com/images/I/51abc.jpg")
+    assert _is_allowed_cover_url("http://books.google.com/books/content?id=123")
+    assert _is_allowed_cover_url("https://covers.openlibrary.org/b/isbn/9780691176949-L.jpg")
+    assert not _is_allowed_cover_url("http://127.0.0.1:8083/admin")
+    assert not _is_allowed_cover_url("http://169.254.169.254/latest/meta-data/")
+    assert not _is_allowed_cover_url("file:///etc/passwd")
+    assert not _is_allowed_cover_url("https://evil-media-amazon.com/steal.jpg")
+
+
+
