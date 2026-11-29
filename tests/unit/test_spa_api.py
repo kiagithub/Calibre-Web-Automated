@@ -135,3 +135,69 @@ def test_media_status_model_roundtrip():
     finally:
         sess.close()
         engine.dispose()
+
+
+def test_kindle_metadata_prioritization_and_candidate_opf(tmp_path):
+    from types import SimpleNamespace
+    from cps.kindle_usb.service import (
+        _score_metadata_record,
+        build_opf_and_cover_from_candidate,
+    )
+
+    amazon_first = SimpleNamespace(
+        title="Founding Brothers",
+        authors=["Joseph J. Ellis"],
+        source=SimpleNamespace(id="amazon", description="Amazon Books"),
+        identifiers={"amazon": "B000FBJF32"},
+        cover="https://example.com/amazon.jpg",
+        publishedDate="",
+        tags=[],
+        description="Pulitzer Prize winner.",
+        publisher="",
+        url="https://www.amazon.com/dp/B000FBJF32",
+    )
+    google_match = SimpleNamespace(
+        title="Founding Brothers",
+        authors=["Joseph J. Ellis"],
+        source=SimpleNamespace(id="google", description="Google Books"),
+        identifiers={"isbn": "9780375705243"},
+        cover="https://example.com/google.jpg",
+        publishedDate="2002-02-05",
+        tags=["History"],
+        description="Pulitzer Prize winner.",
+        publisher="Vintage",
+        url="https://books.google.com/books?id=123",
+    )
+
+    s_amazon = _score_metadata_record(amazon_first, "Founding Brothers", ["Joseph J. Ellis"], provider_rank=0)
+    s_google = _score_metadata_record(google_match, "Founding Brothers", ["Joseph J. Ellis"], provider_rank=0)
+    assert s_amazon > s_google
+
+    s_amazon_asin = _score_metadata_record(
+        amazon_first, "Founding Brothers", ["Joseph J. Ellis"], asin="B000FBJF32", provider_rank=0
+    )
+    assert s_amazon_asin > s_amazon + 100
+
+    opf_path, cover_path, resolved_title = build_opf_and_cover_from_candidate(
+        {
+            "title": "Founding Brothers (Vintage Edition)",
+            "authors": ["Joseph J. Ellis"],
+            "publisher": "Vintage",
+            "publishedDate": "2002-02-05",
+            "description": "A vivid portrait of the founding generation.",
+            "tags": ["History", "Biography"],
+            "identifiers": {"amazon": "B000FBJF32"},
+            "cover": "",
+        },
+        fallback_title="Founding Brothers",
+        fallback_authors=["Joseph J. Ellis"],
+        asin="B000FBJF32",
+        dest_dir=tmp_path,
+    )
+    assert opf_path.is_file()
+    assert cover_path is None
+    assert resolved_title == "Founding Brothers (Vintage Edition)"
+    opf_text = opf_path.read_text(encoding="utf-8")
+    assert "Founding Brothers (Vintage Edition)" in opf_text
+    assert "B000FBJF32" in opf_text
+

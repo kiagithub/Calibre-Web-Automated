@@ -5,6 +5,7 @@ import {
   Edit3,
   ExternalLink,
   Layers,
+  ListFilter,
   Loader2,
   Mail,
   Quote,
@@ -17,6 +18,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { apiGet, apiPost, type BookHighlight, type MeResponse } from "../api";
 import { AddEditBookModal } from "../components/AddEditBookModal";
+import { MetadataPickerModal } from "../components/MetadataPickerModal";
 import { useCoverAccent } from "../hooks/useCoverAccent";
 
 interface BookDetail {
@@ -76,6 +78,7 @@ export function BookDetailPage({
   const [sendFmt, setSendFmt] = useState("azw3");
   const [statusMsg, setStatusMsg] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
 
   const load = useCallback(() => {
@@ -302,19 +305,32 @@ export function BookDetailPage({
             )}
 
             {book.source === "calibre" && (
-              <button
-                type="button"
-                disabled={refreshing}
-                onClick={handleRefreshMetadata}
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0f1726]/85 hover:bg-slate-800 text-amber-300 text-xs font-medium leading-none whitespace-nowrap border border-amber-400/35 shrink-0"
-              >
-                {refreshing ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                ) : (
-                  <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-                )}
-                Refresh Metadata
-              </button>
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={refreshing}
+                  onClick={handleRefreshMetadata}
+                  title="Auto-fetch metadata & cover (prioritizes first Kindle / Amazon match)"
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0f1726]/85 hover:bg-slate-800 text-amber-300 text-xs font-medium leading-none whitespace-nowrap border border-amber-400/35 shrink-0"
+                >
+                  {refreshing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  Refresh Metadata
+                </button>
+                <button
+                  type="button"
+                  disabled={refreshing}
+                  onClick={() => setPickerOpen(true)}
+                  title="Browse full list of metadata matches and pick another edition"
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-[#0f1726]/85 hover:bg-slate-800 text-slate-200 text-xs font-medium leading-none whitespace-nowrap border border-slate-600/70 shrink-0"
+                >
+                  <ListFilter className="w-3.5 h-3.5 shrink-0" />
+                  Choose Version
+                </button>
+              </div>
             )}
 
             <button
@@ -415,6 +431,20 @@ export function BookDetailPage({
             ))}
           </div>
         </div>
+      )}
+
+      {pickerOpen && book.source === "calibre" && (
+        <MetadataPickerModal
+          open={pickerOpen}
+          bookId={book.id}
+          bookTitle={book.title}
+          onClose={() => setPickerOpen(false)}
+          onApplied={(msg) => {
+            setStatusMsg(msg);
+            load();
+            onUpdated();
+          }}
+        />
       )}
 
       {editOpen && (

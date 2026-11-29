@@ -433,8 +433,30 @@ def _parse_calibredb_added_id(output: str) -> int | None:
     return None
 
 
-def _score_metadata_record(record: Any, core_title: str, authors: list[str]) -> int:
-    """Rank provider MetaRecord candidates by match quality and metadata completeness."""
+def _is_kindle_record(record: Any) -> bool:
+    """Return True if a MetaRecord originates from Amazon/Kindle or carries a Kindle ASIN."""
+    source = getattr(record, "source", None)
+    source_id = str(getattr(source, "id", "") or "").lower()
+    if source_id in ("amazon", "amazonjp"):
+        return True
+    idents = getattr(record, "identifiers", None) or {}
+    if isinstance(idents, dict) and (idents.get("amazon") or idents.get("mobi-asin")):
+        return True
+    url = str(getattr(record, "url", "") or "").lower()
+    title = str(getattr(record, "title", "") or "").lower()
+    return "amazon." in url or "kindle" in url or "kindle" in title
+
+
+def _score_metadata_record(
+    record: Any,
+    core_title: str,
+    authors: list[str],
+    *,
+    asin: str = "",
+    prefer_kindle: bool = True,
+    provider_rank: int = 0,
+) -> int:
+    """Rank provider MetaRecord candidates by match quality, Kindle priority, and completeness."""
     score = 0
     rec_title = normalize_key(getattr(record, "title", ""))
     want_title = normalize_key(core_title)
@@ -455,6 +477,17 @@ def _score_metadata_record(record: Any, core_title: str, authors: list[str]) -> 
             score += 25
             break
 
+    want_asin = (asin or "").strip().upper()
+    idents = getattr(record, "identifiers", None) or {}
+    rec_asin = ""
+    if isinstance(idents, dict):
+        rec_asin = str(idents.get("amazon") or idents.get("mobi-asin") or "").strip().upper()
+    if want_asin and rec_asin and want_asin == rec_asin:
+        score += 120
+
+    if prefer_kindle and _is_kindle_record(record):
+        score += 55 if provider_rank == 0 else 35
+
     if getattr(record, "cover", ""):
         score += 15
     if getattr(record, "publishedDate", ""):
@@ -466,6 +499,33 @@ def _score_metadata_record(record: Any, core_title: str, authors: list[str]) -> 
     if getattr(record, "publisher", ""):
         score += 5
     return score
+
+
+def _serialize_metadata_candidate(record: Any, *, score: int, is_kindle: bool, rank: int) -> dict[str, Any]:
+    source = getattr(record, "source", None)
+    source_id = str(getattr(source, "id", "") or "")
+    source_name = str(getattr(source, "description", "") or source_id or "Online")
+    raw_date = str(getattr(record, "publishedDate", "") or "").strip()
+    return {
+        "title": str(getattr(record, "title", "") or "").strip(),
+        "authors": [str(a).strip() for a in (getattr(record, "authors", None) or []) if a and str(a).strip()],
+        "description": str(getattr(record, "description", "") or "").strip(),
+        "publisher": str(getattr(record, "publisher", "") or "").strip(),
+        "publishedDate": normalize_pubdate(raw_date) or raw_date,
+        "tags": [str(t).strip() for t in (getattr(record, "tags", None) or []) if t and str(t).strip()][:15],
+        "languages": [str(l).strip() for l in (getattr(record, "languages", None) or []) if l and str(l).strip()],
+        "series": str(getattr(record, "series", "") or "").strip(),
+        "series_index": getattr(record, "series_index", None),
+        "rating": getattr(record, "rating", None),
+        "cover": str(getattr(record, "cover", "") or "").strip(),
+        "identifiers": dict(getattr(record, "identifiers", None) or {}),
+        "url": str(getattr(record, "url", "") or "").strip(),
+        "source_id": source_id,
+        "source_name": source_name,
+        "is_kindle": is_kindle,
+        "score": score,
+        "rank": rank,
+    }
 
 
 def normalize_pubdate(raw_date: str) -> str:
@@ -585,6 +645,161 @@ def _try_download_any_cover(urls: list[str], dest_path: Path, timeout: float = 8
     return None
 
 
+def _collect_ranked_metadata_records(
+    *,
+    title: str,
+    authors: list[str] | None = None,
+    asin: str = "",
+    query_override: str = "",
+    timeout: int = 8,
+    per_provider_limit: int = 5,
+    prefer_kindle: bool = True,
+) -> tuple[str, list[str], list[tuple[Any, int, bool, int]]]:
+    """Query built-in English/international providers in parallel and rank with Kindle/Amazon priority."""
+    core = search_core_title(title)
+    author_list = [a.strip() for a in (authors or []) if a and a.strip()]
+    first_author = author_list[0] if author_list else ""
+    primary_query = (query_override or "").strip() or (f"{core} {first_author}".strip() if first_author else core)
+    if not primary_query:
+        return core, author_list, []
+
+    from .. import search_metadata
+
+    preferred_ids = ("amazon", "google", "openlibrary", "hardcover", "ibdb")
+    providers_by_id = {getattr(p, "__id__", ""): p for p in search_metadata.cl}
+    providers = [providers_by_id[pid] for pid in preferred_ids if pid in providers_by_id]
+    if not providers:
+        providers = list(search_metadata.cl)[:4]
+
+    raw_items: list[tuple[Any, int]] = []
+    search_queries: list[str] = [primary_query]
+    if not query_override:
+        core_words = core.split()
+        if first_author and core and core != primary_query:
+            search_queries.append(core)
+        if len(core_words) > 3:
+            search_queries.append(" ".join(core_words[:3]))
+
+    if providers:
+        for q_try in search_queries:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(providers), 6)) as pool:
+                futures = [pool.submit(p.search, q_try, "", "en") for p in providers]
+                done, _ = concurrent.futures.wait(futures, timeout=timeout)
+                for fut in done:
+                    try:
+                        res = fut.result()
+                        if res:
+                            for idx, rec in enumerate(res[:per_provider_limit]):
+                                raw_items.append((rec, idx))
+                    except Exception:
+                        continue
+            if raw_items:
+                break
+
+    scored: list[tuple[Any, int, bool, int]] = []
+    for rec, provider_rank in raw_items:
+        score = _score_metadata_record(
+            rec,
+            core or primary_query,
+            author_list,
+            asin=asin,
+            prefer_kindle=prefer_kindle,
+            provider_rank=provider_rank,
+        )
+        scored.append((rec, score, _is_kindle_record(rec), provider_rank))
+
+    scored.sort(key=lambda item: (item[1], 1 if item[2] else 0, -item[3]), reverse=True)
+    return core, author_list, scored
+
+
+def search_metadata_candidates(
+    *,
+    title: str,
+    authors: list[str] | None = None,
+    asin: str = "",
+    query_override: str = "",
+    timeout: int = 8,
+    limit: int = 18,
+) -> list[dict[str, Any]]:
+    """Return a ranked list of online metadata candidates with the first Kindle/Amazon match prioritized."""
+    try:
+        _, _, scored = _collect_ranked_metadata_records(
+            title=title,
+            authors=authors,
+            asin=asin,
+            query_override=query_override,
+            timeout=timeout,
+            per_provider_limit=6,
+            prefer_kindle=True,
+        )
+    except Exception as exc:
+        log.debug("Metadata candidate search failed for %r: %s", title, exc)
+        return []
+
+    seen: set[tuple[str, str, str]] = set()
+    results: list[dict[str, Any]] = []
+    for rec, score, is_kindle, provider_rank in scored:
+        item = _serialize_metadata_candidate(rec, score=score, is_kindle=is_kindle, rank=provider_rank)
+        dedupe_key = (item["source_id"].lower(), normalize_key(item["title"]), item["cover"])
+        if not item["title"] or dedupe_key in seen:
+            continue
+        seen.add(dedupe_key)
+        results.append(item)
+        if len(results) >= limit:
+            break
+    return results
+
+
+def build_opf_and_cover_from_candidate(
+    candidate: dict[str, Any],
+    *,
+    fallback_title: str,
+    fallback_authors: list[str] | None = None,
+    asin: str = "",
+    dest_dir: Path,
+    timeout: int = 8,
+) -> tuple[Path, Path | None, str]:
+    """Build OPF XML and download cover image for a user-selected metadata candidate dict."""
+    from types import SimpleNamespace
+
+    record = SimpleNamespace(
+        title=candidate.get("title") or fallback_title,
+        authors=candidate.get("authors") or (fallback_authors or []),
+        description=candidate.get("description") or "",
+        publisher=candidate.get("publisher") or "",
+        publishedDate=candidate.get("publishedDate") or "",
+        tags=candidate.get("tags") or [],
+        languages=candidate.get("languages") or [],
+        series=candidate.get("series") or "",
+        series_index=candidate.get("series_index"),
+        rating=candidate.get("rating"),
+        identifiers=candidate.get("identifiers") or {},
+        cover=candidate.get("cover") or "",
+    )
+    opf_path = dest_dir / "selected_metadata.opf"
+    cover_path = dest_dir / "selected_cover.jpg"
+    opf_xml = build_opf_from_record(
+        record,
+        fallback_title=fallback_title,
+        fallback_authors=fallback_authors or [],
+        asin=asin,
+    )
+    opf_path.write_text(opf_xml, encoding="utf-8")
+
+    cover_urls: list[str] = []
+    if record.cover:
+        cover_urls.append(str(record.cover))
+    idents = dict(record.identifiers or {})
+    for key in ("isbn", "isbn13", "isbn10"):
+        raw_isbn = re.sub(r"[^0-9Xx]", "", str(idents.get(key) or ""))
+        if len(raw_isbn) in (10, 13):
+            cover_urls.append(f"https://covers.openlibrary.org/b/isbn/{raw_isbn}-L.jpg?default=false")
+
+    saved_cover = _try_download_any_cover(cover_urls, cover_path, timeout=timeout)
+    resolved_title = str(record.title or fallback_title).strip()
+    return opf_path, saved_cover, resolved_title
+
+
 def fetch_online_metadata_and_cover(
     *,
     title: str,
@@ -596,9 +811,9 @@ def fetch_online_metadata_and_cover(
 ) -> tuple[Path | None, Path | None, str | None]:
     """Fetch full metadata (title, pubdate, tags, description, publisher, cover) quickly in parallel.
 
-    Uses Home Library's built-in parallel metadata providers (Google Books, Open Library, etc.)
-    for a ~1-3s lookup, with a short single-shot fallback to Calibre's ``fetch-ebook-metadata``.
-    Returns ``(opf_path, cover_path, resolved_title)``.
+    Prioritizes the first Amazon/Kindle match when available and fills missing fields from
+    Google Books / Open Library / Hardcover, with a single-shot fallback to Calibre's
+    ``fetch-ebook-metadata``. Returns ``(opf_path, cover_path, resolved_title)``.
     """
     core = search_core_title(title)
     author_list = [a.strip() for a in (authors or []) if a and a.strip()]
@@ -610,44 +825,19 @@ def fetch_online_metadata_and_cover(
     opf_path = dest_dir / "fetched_metadata.opf"
     cover_path = dest_dir / "fetched_cover.jpg"
 
-    # 1) Fast parallel search via built-in English/international metadata providers
+    # 1) Fast parallel search via built-in English/international metadata providers (Kindle/Amazon prioritized)
     try:
-        from .. import search_metadata
+        _, _, scored = _collect_ranked_metadata_records(
+            title=title,
+            authors=author_list,
+            asin=asin,
+            timeout=timeout,
+            per_provider_limit=5,
+            prefer_kindle=True,
+        )
 
-        preferred_ids = ("google", "openlibrary", "hardcover", "ibdb", "amazon")
-        providers = [p for p in search_metadata.cl if getattr(p, "__id__", "") in preferred_ids]
-        if not providers:
-            providers = list(search_metadata.cl)[:4]
-
-        candidates: list[Any] = []
-        search_queries: list[str] = [query]
-        core_words = core.split()
-        if first_author and core != query:
-            search_queries.append(core)
-        if len(core_words) > 3:
-            search_queries.append(" ".join(core_words[:3]))
-
-        if providers:
-            for q_try in search_queries:
-                with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(providers), 6)) as pool:
-                    futures = [pool.submit(p.search, q_try, "", "en") for p in providers]
-                    done, _ = concurrent.futures.wait(futures, timeout=timeout)
-                    for fut in done:
-                        try:
-                            res = fut.result()
-                            if res:
-                                candidates.extend(res[:5])
-                        except Exception:
-                            continue
-                if candidates:
-                    break
-
-        if candidates:
-            ranked = sorted(
-                candidates,
-                key=lambda rec: _score_metadata_record(rec, core, author_list),
-                reverse=True,
-            )
+        if scored:
+            ranked = [item[0] for item in scored]
             best = ranked[0]
             cover_urls: list[str] = []
             if getattr(best, "cover", ""):

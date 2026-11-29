@@ -47,6 +47,7 @@ from .service import (
     companion_deep_links,
     group_book_editions,
     group_movie_editions,
+    list_calibre_book_metadata_candidates,
     refresh_calibre_book_metadata,
     work_group_key,
 )
@@ -435,6 +436,26 @@ def api_calibre_book_update(book_id: int):
     return jsonify({"ok": True, "id": book_id})
 
 
+@spa.route("/api/v2/books/calibre/<int:book_id>/metadata-candidates", methods=["GET"])
+@user_login_required
+def api_calibre_book_metadata_candidates(book_id: int):
+    if not (current_user.role_edit() or current_user.role_admin()):
+        abort(403)
+    book = (
+        calibre_db.session.query(db.Books)
+        .options(joinedload(db.Books.authors), joinedload(db.Books.identifiers))
+        .filter(db.Books.id == book_id)
+        .first()
+    )
+    if book is None:
+        abort(404)
+    query_override = (request.args.get("q") or "").strip()
+    result = list_calibre_book_metadata_candidates(book, query_override=query_override)
+    for cand in result["candidates"]:
+        cand["description_preview"] = re.sub(r"<[^>]+>", " ", cand.get("description") or "").strip()[:260]
+    return jsonify({"ok": True, **result})
+
+
 @spa.route("/api/v2/books/calibre/<int:book_id>/refresh-metadata", methods=["POST"])
 @user_login_required
 def api_calibre_book_refresh_metadata(book_id: int):
@@ -448,8 +469,10 @@ def api_calibre_book_refresh_metadata(book_id: int):
     )
     if book is None:
         abort(404)
+    payload = request.get_json(silent=True) or {}
+    candidate = payload.get("candidate") if isinstance(payload.get("candidate"), dict) else None
     try:
-        result = refresh_calibre_book_metadata(book)
+        result = refresh_calibre_book_metadata(book, candidate=candidate)
         calibre_db.session.expire_all()
     except Exception as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400

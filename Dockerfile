@@ -87,6 +87,12 @@ RUN \
     inotify-tools \
     libmagic1 \
     libxslt1.1 \
+    libfontconfig1 \
+    libfreetype6 \
+    libxi6 \
+    libdbus-1-3 \
+    libxcb-cursor0 \
+    libglib2.0-0t64 \
     xdg-utils \
     libxtst6 \
     libxrandr2 \
@@ -103,6 +109,7 @@ RUN \
     libgl1 \
     libglx-mesa0 \
     curl && \
+  /app/calibre/calibredb --version && \
   ln -sf /usr/bin/python3.13 /usr/bin/python3 && \
   apt-get -y purge software-properties-common && \
   apt-get -y autoremove && \

@@ -15,10 +15,12 @@ from urllib.parse import quote
 
 from .. import config, logger
 from ..kindle_usb.service import (
+    build_opf_and_cover_from_candidate,
     fetch_online_metadata_and_cover,
     normalize_key,
     resolve_calibre_binary,
     search_core_title,
+    search_metadata_candidates,
 )
 
 log = logger.create()
@@ -136,13 +138,47 @@ def companion_deep_links(*, title: str, kind: str) -> list[dict[str, str]]:
     return links
 
 
+def _extract_book_authors_and_asin(book: Any) -> tuple[list[str], str]:
+    authors = [a.name.replace("|", ",") for a in (getattr(book, "authors", None) or [])]
+    asin = ""
+    for ident in getattr(book, "identifiers", None) or []:
+        if str(getattr(ident, "type", "")).lower() in ("amazon", "mobi-asin"):
+            asin = str(getattr(ident, "val", "") or "").strip().upper()
+            break
+    return authors, asin
+
+
+def list_calibre_book_metadata_candidates(
+    book: Any,
+    *,
+    query_override: str = "",
+) -> dict[str, Any]:
+    """Return ranked online metadata candidates for a Calibre book (Kindle/Amazon prioritized first)."""
+    authors, asin = _extract_book_authors_and_asin(book)
+    core = search_core_title(book.title or "")
+    default_query = f"{core} {authors[0]}".strip() if authors else core
+    effective_query = (query_override or "").strip() or default_query
+    candidates = search_metadata_candidates(
+        title=book.title or "",
+        authors=authors,
+        asin=asin,
+        query_override=(query_override or "").strip(),
+    )
+    return {
+        "query": effective_query,
+        "asin": asin,
+        "candidates": candidates,
+    }
+
+
 def refresh_calibre_book_metadata(
     book: Any,
     *,
+    candidate: dict[str, Any] | None = None,
     library_root: Path | None = None,
     calibredb_path: str | None = None,
 ) -> dict[str, Any]:
-    """Re-fetch online metadata & cover for an existing Calibre book and apply via calibredb."""
+    """Re-fetch online metadata & cover (or apply a chosen candidate) for a Calibre book via calibredb."""
     calibredb_bin = resolve_calibre_binary("calibredb", calibredb_path)
     if not calibredb_bin:
         raise RuntimeError("calibredb binary not found.")
@@ -154,20 +190,24 @@ def refresh_calibre_book_metadata(
     if not lib_dir or not lib_dir.is_dir():
         raise RuntimeError("Calibre library directory not found.")
 
-    authors = [a.name.replace("|", ",") for a in (getattr(book, "authors", None) or [])]
-    asin = ""
-    for ident in getattr(book, "identifiers", None) or []:
-        if str(getattr(ident, "type", "")).lower() in ("amazon", "mobi-asin"):
-            asin = str(getattr(ident, "val", "") or "").strip().upper()
-            break
+    authors, asin = _extract_book_authors_and_asin(book)
 
     with tempfile.TemporaryDirectory(prefix="gholib-refresh-") as tmpdir:
-        opf_path, cover_path, resolved_title = fetch_online_metadata_and_cover(
-            title=book.title or "",
-            authors=authors,
-            asin=asin,
-            dest_dir=Path(tmpdir),
-        )
+        if candidate:
+            opf_path, cover_path, resolved_title = build_opf_and_cover_from_candidate(
+                candidate,
+                fallback_title=book.title or "",
+                fallback_authors=authors,
+                asin=asin,
+                dest_dir=Path(tmpdir),
+            )
+        else:
+            opf_path, cover_path, resolved_title = fetch_online_metadata_and_cover(
+                title=book.title or "",
+                authors=authors,
+                asin=asin,
+                dest_dir=Path(tmpdir),
+            )
         if opf_path is None and cover_path is None:
             return {"updated": False, "has_cover": False, "title": book.title, "message": "No online metadata match found."}
 
@@ -181,10 +221,13 @@ def refresh_calibre_book_metadata(
         if proc.returncode != 0:
             raise RuntimeError((proc.stderr or proc.stdout or "calibredb set_metadata failed")[:300])
 
+        source_label = ""
+        if candidate and candidate.get("source_name"):
+            source_label = f" from {candidate['source_name']}"
         return {
             "updated": True,
             "has_cover": cover_path is not None,
             "metadata_enriched": opf_path is not None,
             "title": resolved_title or book.title,
-            "message": f"Refreshed metadata{' & cover' if cover_path else ''} for '{resolved_title or book.title}'.",
+            "message": f"Refreshed metadata{' & cover' if cover_path else ''}{source_label} for '{resolved_title or book.title}'.",
         }
