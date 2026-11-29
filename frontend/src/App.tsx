@@ -111,7 +111,7 @@ export function App() {
             path="movies"
             element={<MoviesPage key={refreshTick} onOpenAddMovie={() => setAddMovieOpen(true)} />}
           />
-          <Route path="movies/:id" element={<MovieDetailPage onUpdated={refreshMe} />} />
+          <Route path="movies/:id" element={<MovieDetailPage me={me} onUpdated={refreshMe} />} />
           <Route
             path="kindle"
             element={

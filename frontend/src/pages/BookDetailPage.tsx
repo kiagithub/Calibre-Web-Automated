@@ -13,10 +13,11 @@ import {
   Send,
   Star,
   Tablet,
+  Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { apiGet, apiPost, type BookHighlight, type MeResponse } from "../api";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { apiDelete, apiGet, apiPost, type BookHighlight, type MeResponse } from "../api";
 import { AddEditBookModal } from "../components/AddEditBookModal";
 import { MetadataPickerModal } from "../components/MetadataPickerModal";
 import { useCoverAccent } from "../hooks/useCoverAccent";
@@ -73,11 +74,13 @@ export function BookDetailPage({
   onUpdated: () => void;
 }) {
   const { source, id } = useParams();
+  const navigate = useNavigate();
   const [book, setBook] = useState<BookDetail | null>(null);
   const [highlights, setHighlights] = useState<BookHighlight[]>([]);
   const [sendFmt, setSendFmt] = useState("azw3");
   const [statusMsg, setStatusMsg] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
 
@@ -149,6 +152,25 @@ export function BookDetailPage({
       setStatusMsg(err instanceof Error ? err.message : "Refresh failed");
     } finally {
       setRefreshing(false);
+    }
+  };
+
+  const handleDeleteBook = async () => {
+    if (!book) return;
+    const extra =
+      book.source === "calibre"
+        ? "This will permanently delete the book and its files from your Calibre library."
+        : "This will permanently remove this book from your collection.";
+    if (!window.confirm(`Delete "${book.title}"?\n\n${extra}`)) return;
+    setDeleting(true);
+    setStatusMsg("Deleting book...");
+    try {
+      await apiDelete<{ ok: boolean; message: string }>(`/api/v2/books/${book.source}/${book.id}`);
+      onUpdated();
+      navigate("/books");
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Delete failed");
+      setDeleting(false);
     }
   };
 
@@ -340,6 +362,22 @@ export function BookDetailPage({
             >
               <Edit3 className="w-3.5 h-3.5 shrink-0" /> Edit
             </button>
+
+            {me?.user.can_delete && (
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleDeleteBook}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-medium leading-none whitespace-nowrap border border-rose-500/40 shrink-0 disabled:opacity-60"
+              >
+                {deleting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                )}
+                Delete
+              </button>
+            )}
 
             {book.play_links?.map((pl) => (
               <a

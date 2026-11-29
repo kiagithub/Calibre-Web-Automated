@@ -8,10 +8,11 @@ import {
   Loader2,
   RefreshCw,
   Star,
+  Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { apiGet, apiPost } from "../api";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { apiDelete, apiGet, apiPost, type MeResponse } from "../api";
 import { AddEditMovieModal } from "../components/AddEditMovieModal";
 import { useCoverAccent } from "../hooks/useCoverAccent";
 
@@ -49,11 +50,13 @@ const MOVIE_STATUS_OPTS = [
   { id: "watched", label: "Watched" },
 ];
 
-export function MovieDetailPage({ onUpdated }: { onUpdated: () => void }) {
+export function MovieDetailPage({ me, onUpdated }: { me: MeResponse | null; onUpdated: () => void }) {
   const { id } = useParams();
+  const navigate = useNavigate();
   const [movie, setMovie] = useState<MovieDetail | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [msg, setMsg] = useState("");
 
   const load = useCallback(() => {
@@ -87,6 +90,23 @@ export function MovieDetailPage({ onUpdated }: { onUpdated: () => void }) {
       setMsg(err instanceof Error ? err.message : "Refresh failed");
     } finally {
       setRefreshing(false);
+    }
+  };
+
+  const handleDeleteMovie = async () => {
+    if (!movie) return;
+    if (!window.confirm(`Delete "${movie.title}"?\n\nThis will permanently remove this movie from your library.`)) {
+      return;
+    }
+    setDeleting(true);
+    setMsg("Deleting movie...");
+    try {
+      await apiDelete<{ ok: boolean; message: string }>(`/api/v2/movies/${movie.id}`);
+      onUpdated();
+      navigate("/movies");
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "Delete failed");
+      setDeleting(false);
     }
   };
 
@@ -193,6 +213,21 @@ export function MovieDetailPage({ onUpdated }: { onUpdated: () => void }) {
               >
                 <Edit3 className="w-3.5 h-3.5 shrink-0" /> Edit
               </button>
+              {me?.user.can_delete && (
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={handleDeleteMovie}
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-medium leading-none whitespace-nowrap border border-rose-500/40 shrink-0 disabled:opacity-60"
+                >
+                  {deleting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  Delete
+                </button>
+              )}
               <button
                 type="button"
                 disabled={refreshing}

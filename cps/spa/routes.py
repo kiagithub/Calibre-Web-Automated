@@ -437,6 +437,38 @@ def api_calibre_book_update(book_id: int):
     return jsonify({"ok": True, "id": book_id})
 
 
+@spa.route("/api/v2/books/calibre/<int:book_id>", methods=["DELETE"])
+@user_login_required
+def api_calibre_book_delete(book_id: int):
+    if not (current_user.role_delete_books() or current_user.role_admin()):
+        abort(403)
+    book = calibre_db.get_book(book_id)
+    if book is None:
+        abort(404)
+    title = book.title or f"Book #{book_id}"
+    try:
+        from ..editbooks import delete_whole_book
+
+        ok, error = helper.delete_book(book, config.get_book_path(), book_format="")
+        if not ok:
+            return jsonify({"ok": False, "error": error or "Failed to delete book files."}), 400
+        delete_whole_book(book_id, book)
+        calibre_db.session.commit()
+    except Exception as exc:
+        calibre_db.session.rollback()
+        log.error_or_exception(exc)
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+    try:
+        ub.session.query(MediaStatus).filter_by(media_kind="calibre", item_id=book_id).delete()
+        ub.session.query(BookHighlight).filter_by(calibre_book_id=book_id).delete()
+        ub.session.commit()
+    except Exception:
+        ub.session.rollback()
+
+    return jsonify({"ok": True, "id": book_id, "message": f"Deleted '{title}' from library."})
+
+
 @spa.route("/api/v2/books/calibre/<int:book_id>/metadata-candidates", methods=["GET"])
 @user_login_required
 def api_calibre_book_metadata_candidates(book_id: int):
@@ -556,6 +588,26 @@ def api_personal_book_detail(book_id: int):
             "play_links": companion_deep_links(title=book.title or "", kind="book"),
         }
     )
+
+
+@spa.route("/api/v2/books/personal/<int:book_id>", methods=["DELETE"])
+@user_login_required
+def api_personal_book_delete(book_id: int):
+    if not (current_user.role_delete_books() or current_user.role_admin()):
+        abort(403)
+    book = ub.session.get(ExternalBook, book_id)
+    if book is None:
+        abort(404)
+    title = book.title or f"Book #{book_id}"
+    try:
+        ub.session.query(MediaStatus).filter_by(media_kind="personal", item_id=book_id).delete()
+        ub.session.query(BookHighlight).filter_by(external_book_id=book_id).delete()
+        ub.session.delete(book)
+        ub.session.commit()
+    except Exception as exc:
+        ub.session.rollback()
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    return jsonify({"ok": True, "id": book_id, "message": f"Deleted '{title}'."})
 
 
 @spa.route("/api/v2/books/personal", methods=["POST"])
@@ -869,6 +921,25 @@ def api_movie_refresh_metadata(movie_id: int):
         ub.session.rollback()
         return jsonify({"ok": False, "error": str(exc)}), 400
     return jsonify({"ok": True, "message": f"Refreshed TMDB metadata & artwork for '{movie.title}'."})
+
+
+@spa.route("/api/v2/movies/<int:movie_id>", methods=["DELETE"])
+@user_login_required
+def api_movie_delete(movie_id: int):
+    if not (current_user.role_delete_books() or current_user.role_admin()):
+        abort(403)
+    movie = ub.session.get(Movie, movie_id)
+    if movie is None:
+        abort(404)
+    title = movie.title or f"Movie #{movie_id}"
+    try:
+        ub.session.query(MediaStatus).filter_by(media_kind="movie", item_id=movie_id).delete()
+        ub.session.delete(movie)
+        ub.session.commit()
+    except Exception as exc:
+        ub.session.rollback()
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    return jsonify({"ok": True, "id": movie_id, "message": f"Deleted '{title}'."})
 
 
 @spa.route("/api/v2/status/<kind>/<int:item_id>", methods=["POST"])
