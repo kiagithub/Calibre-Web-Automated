@@ -124,8 +124,15 @@ class TestKoboTokenOwnership:
             assert isinstance(first, ast.Expr) and first.value.func.id == "_require_self_or_admin", name
 
 
-# (file, function) pairs that are intentionally reachable without these decorators. None today.
-PUBLIC_ROUTES = set()
+# (file, function) pairs that are intentionally reachable without auth decorators (SPA shell & login endpoints).
+PUBLIC_ROUTES = {
+    ("cps/spa/routes.py", "root_redirect"),
+    ("cps/spa/routes.py", "login_redirect"),
+    ("cps/spa/routes.py", "logout_redirect"),
+    ("cps/spa/routes.py", "serve_spa"),
+    ("cps/spa/routes.py", "api_auth_csrf"),
+    ("cps/spa/routes.py", "api_auth_login"),
+}
 AUTH_DECORATORS = {"login_required_if_no_ano", "user_login_required", "admin_required",
                    "internal_only", "admin_or_edit_required", "edit_required", "delete_required",
                    "media_edit_required", "media_delete_required", "api_key_required"}

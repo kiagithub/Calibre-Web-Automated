@@ -63,10 +63,10 @@ RUN \
 FROM ghcr.io/linuxserver/baseimage-ubuntu:noble
 
 ARG BUILD_DATE
-ARG VERSION=revamp
+ARG VERSION=1.0.0
 ARG CALIBRE_RELEASE
 
-LABEL build_version="HomeLibrary ${VERSION}"
+LABEL build_version="GhoLib ${VERSION}"
 LABEL build_date="${BUILD_DATE}"
 
 SHELL ["/bin/bash", "-c"]

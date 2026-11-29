@@ -1,4 +1,4 @@
-# Calibre-Web Automated – fork of Calibre-Web
+# GhoLib – Personal Books, Movies & Kindle Library
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """WSGI application factory for Gunicorn (multi-threaded gthread worker)."""
@@ -20,73 +20,27 @@ def build_wsgi_app():
     finally:
         sys.argv = saved_argv
 
-    from .about import about
-    from .admin import admi
-    from .catalog.routes import catalog
-    from .cwa_functions import (
-        convert_library,
-        cwa_check_status,
-        cwa_internal,
-        cwa_logs,
-        cwa_settings,
-        cwa_stats,
-        epub_fixer,
-        library_refresh,
-        profile_pictures,
-        switch_theme,
-    )
-    from .duplicates import duplicates
-    from .editbooks import editbook
     from .error_handler import init_errorhandler
-    from .external_books.routes import external_books
     from .gdrive import gdrive
-    from .kindle_usb.routes import kindle_usb
     from .media.links import library_links
     from .media_api.routes import media_api
-    from .movie_library.routes import movies
     from .opds import opds
-    from .remotelogin import remotelogin
-    from .search import search
     from .search_metadata import meta
-    from .shelf import shelf
     from .spa.routes import spa
-    from .tasks_status import tasks
     from .web import web
-    from .wishlist.routes import wishlist
 
     init_errorhandler()
 
+    # Register GhoLib SPA first so /, /login, /logout, /app/*, and /api/v2/* own the UI.
+    # `web` remains mounted strictly for binary/reader endpoints (/cover, /download, /read).
     for bp in (
-        switch_theme,
-        library_refresh,
-        convert_library,
-        epub_fixer,
-        cwa_stats,
-        cwa_check_status,
-        cwa_settings,
-        cwa_logs,
-        profile_pictures,
-        cwa_internal,
-        search,
-        tasks,
-        web,
-        opds,
-        jinjia,
-        about,
-        shelf,
-        admi,
-        remotelogin,
-        meta,
-        gdrive,
-        editbook,
-        duplicates,
-        movies,
-        external_books,
-        catalog,
-        wishlist,
-        media_api,
-        kindle_usb,
         spa,
+        opds,
+        gdrive,
+        meta,
+        media_api,
+        jinjia,
+        web,
     ):
         app.register_blueprint(bp)
 

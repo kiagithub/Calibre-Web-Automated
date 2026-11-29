@@ -202,20 +202,17 @@ export function Layout({
       </nav>
 
       <div className="p-3 border-t border-slate-700/50 space-y-1 text-xs">
-        {me?.user.is_admin && (
-          <a
-            href="/admin/view"
-            className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/60"
-          >
-            <Settings className="w-3.5 h-3.5 shrink-0" /> Admin Settings
-          </a>
-        )}
-        <a
-          href="/?classic=1"
-          className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+        <NavLink
+          to="/settings"
+          className={({ isActive }) =>
+            `flex items-center gap-2.5 px-3 py-2 rounded-lg transition-colors ${
+              isActive ? "bg-amber-400/15 text-amber-300" : "text-slate-300 hover:text-white hover:bg-slate-800/60"
+            }`
+          }
+          onClick={() => setSidebarOpen(false)}
         >
-          Classic UI
-        </a>
+          <Settings className="w-3.5 h-3.5 shrink-0" /> Settings
+        </NavLink>
         <a
           href="/logout"
           className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-slate-800/60"

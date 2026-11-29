@@ -160,8 +160,10 @@ export async function apiGet<T>(url: string): Promise<T> {
     credentials: "same-origin",
     headers: { Accept: "application/json" },
   });
-  if (resp.status === 401) {
-    window.location.href = "/login";
+  if (resp.status === 401 || (resp.redirected && resp.url.includes("/login"))) {
+    if (!window.location.pathname.endsWith("/login")) {
+      window.location.href = "/app/login";
+    }
     throw new Error("Authentication required");
   }
   if (!resp.ok) {

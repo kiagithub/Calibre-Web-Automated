@@ -15,12 +15,13 @@ from urllib.parse import quote, urlparse
 
 import bleach
 import requests
-from flask import Blueprint, Response, abort, current_app, jsonify, request, send_from_directory, url_for
+from flask import Blueprint, Response, abort, current_app, jsonify, redirect, request, send_from_directory, url_for
 from flask_wtf.csrf import generate_csrf
 from sqlalchemy.orm import joinedload
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from .. import calibre_db, config, db, helper, logger, ub
-from ..cw_login import current_user
+from ..cw_login import current_user, login_user, logout_user
 from ..external_books.models import ExternalBook
 from ..kindle_usb.client import KindleBridgeClient, KindleBridgeError
 from ..kindle_usb.highlights import (
@@ -179,15 +180,120 @@ def _serialize_movie_card(
     }
 
 
+@spa.route("/")
+def root_redirect():
+    return redirect("/app/")
+
+
+@spa.route("/login", methods=["GET"])
+def login_redirect():
+    if current_user.is_authenticated:
+        return redirect("/app/")
+    return redirect("/app/login")
+
+
+@spa.route("/logout", methods=["GET"])
+def logout_redirect():
+    if current_user.is_authenticated:
+        logout_user()
+    return redirect("/app/login")
+
+
 @spa.route("/app/", defaults={"subpath": ""})
 @spa.route("/app/<path:subpath>")
-@user_login_required
 def serve_spa(subpath: str):
     if not spa_is_built():
         abort(404)
     if subpath and (SPA_DIST_DIR / subpath).is_file():
         return send_from_directory(str(SPA_DIST_DIR), subpath)
     return send_from_directory(str(SPA_DIST_DIR), "index.html")
+
+
+@spa.route("/api/v2/auth/csrf", methods=["GET"])
+def api_auth_csrf():
+    return jsonify(
+        {
+            "csrf_token": generate_csrf(),
+            "authenticated": bool(current_user.is_authenticated),
+        }
+    )
+
+
+@spa.route("/api/v2/auth/login", methods=["POST"])
+def api_auth_login():
+    payload = request.get_json(silent=True) or {}
+    username = str(payload.get("username") or "").strip()
+    password = str(payload.get("password") or "")
+    remember = bool(payload.get("remember", True))
+    if not username or not password:
+        return jsonify({"ok": False, "error": "Username and password are required."}), 400
+    user = ub.session.query(ub.User).filter(ub.User.name == username).first()
+    if user is None or not user.password or not check_password_hash(str(user.password), password):
+        return jsonify({"ok": False, "error": "Invalid username or password."}), 401
+    login_user(user, remember=remember)
+    return jsonify(
+        {
+            "ok": True,
+            "user": {"id": int(user.id), "name": user.name},
+            "csrf_token": generate_csrf(),
+        }
+    )
+
+
+@spa.route("/api/v2/auth/logout", methods=["POST"])
+@user_login_required
+def api_auth_logout():
+    logout_user()
+    return jsonify({"ok": True})
+
+
+@spa.route("/api/v2/settings", methods=["GET"])
+@user_login_required
+def api_settings_get():
+    tmdb_client = TMDBClient()
+    return jsonify(
+        {
+            "user": {
+                "id": int(current_user.id),
+                "name": current_user.name,
+                "email": getattr(current_user, "email", "") or "",
+                "kindle_mail": (getattr(current_user, "kindle_mail", "") or "").strip(),
+                "is_admin": bool(current_user.role_admin()),
+            },
+            "system": {
+                "app_name": "GhoLib",
+                "calibre_library_path": config.get_book_path() or "",
+                "tmdb_configured": bool(tmdb_client.configured),
+                "smtp_configured": bool(getattr(config, "get_mail_server_configured", lambda: False)()),
+                "gdrive_enabled": bool(getattr(config, "config_use_google_drive", False)),
+                "opds_url": "/opds",
+                "companion_links": library_links(),
+            },
+        }
+    )
+
+
+@spa.route("/api/v2/settings", methods=["PUT"])
+@user_login_required
+def api_settings_update():
+    payload = request.get_json(silent=True) or {}
+    user = ub.session.get(ub.User, int(current_user.id))
+    if user is None:
+        abort(404)
+    if "kindle_mail" in payload:
+        user.kindle_mail = str(payload.get("kindle_mail") or "").strip()[:200]
+    if "email" in payload:
+        user.email = str(payload.get("email") or "").strip()[:200]
+    new_pw = str(payload.get("new_password") or "")
+    if new_pw:
+        cur_pw = str(payload.get("current_password") or "")
+        if not cur_pw or not check_password_hash(str(user.password), cur_pw):
+            return jsonify({"ok": False, "error": "Current password is incorrect."}), 400
+        if len(new_pw) < 6:
+            return jsonify({"ok": False, "error": "New password must be at least 6 characters."}), 400
+        user.password = generate_password_hash(new_pw)
+    ub.session.commit()
+    return jsonify({"ok": True, "message": "Settings saved."})
 
 
 @spa.route("/api/v2/me", methods=["GET"])
@@ -1203,6 +1309,105 @@ def api_wishlist():
         for r in rows
     ]
     return jsonify({"items": items, "total": len(items)})
+
+
+@spa.route("/api/v2/wishlist", methods=["POST"])
+@user_login_required
+def api_wishlist_create():
+    payload = request.get_json(silent=True) or {}
+    title = str(payload.get("title") or "").strip()[:300]
+    if not title:
+        return jsonify({"ok": False, "error": "Title is required."}), 400
+    content_type = str(payload.get("content_type") or "book").strip().lower()
+    if content_type not in ("book", "movie"):
+        content_type = "book"
+    rec = MediaRequest(
+        title=title,
+        content_type=content_type,
+        status="pending",
+        notes=str(payload.get("notes") or "").strip()[:2000],
+        requested_by_user_id=int(current_user.id),
+    )
+    if hasattr(rec, "authors_or_director"):
+        rec.authors_or_director = str(payload.get("authors_or_director") or "").strip()[:300]
+    ub.session.add(rec)
+    ub.session.commit()
+    return jsonify({"ok": True, "id": int(rec.id)}), 201
+
+
+@spa.route("/api/v2/wishlist/<int:item_id>", methods=["PUT"])
+@user_login_required
+def api_wishlist_update(item_id: int):
+    rec = ub.session.get(MediaRequest, item_id)
+    if rec is None:
+        abort(404)
+    payload = request.get_json(silent=True) or {}
+    if "status" in payload:
+        st = str(payload["status"] or "").strip().lower()
+        if st in ("pending", "approved", "fulfilled", "declined"):
+            rec.status = st
+    if "notes" in payload:
+        rec.notes = str(payload["notes"] or "").strip()[:2000]
+    ub.session.commit()
+    return jsonify({"ok": True, "id": int(rec.id), "status": rec.status})
+
+
+@spa.route("/api/v2/wishlist/<int:item_id>", methods=["DELETE"])
+@user_login_required
+def api_wishlist_delete(item_id: int):
+    rec = ub.session.get(MediaRequest, item_id)
+    if rec is None:
+        abort(404)
+    ub.session.delete(rec)
+    ub.session.commit()
+    return jsonify({"ok": True})
+
+
+@spa.route("/api/v2/kindle/status", methods=["GET"])
+@user_login_required
+def api_kindle_status():
+    client = KindleBridgeClient()
+    health = client.health()
+    if not health.get("reachable"):
+        return jsonify({"connected": False, "bridge_reachable": False, "device": None})
+    status = client.get_device()
+    return jsonify(
+        {
+            "connected": bool(status.get("connected")),
+            "bridge_reachable": True,
+            "device": status.get("device"),
+        }
+    )
+
+
+@spa.route("/movies/<int:movie_id>/poster", methods=["GET"])
+@user_login_required
+def api_serve_movie_poster(movie_id: int):
+    from ..media.artwork import ArtworkStore, serve_artwork
+
+    movie = ub.session.get(Movie, movie_id)
+    return serve_artwork(ArtworkStore(ub.app_DB_path, "movie_covers"), movie.poster_filename if movie else None)
+
+
+@spa.route("/movies/<int:movie_id>/backdrop", methods=["GET"])
+@user_login_required
+def api_serve_movie_backdrop(movie_id: int):
+    from ..media.artwork import ArtworkStore, serve_artwork
+
+    movie = ub.session.get(Movie, movie_id)
+    return serve_artwork(ArtworkStore(ub.app_DB_path, "movie_backdrops"), movie.backdrop_filename if movie else None)
+
+
+@spa.route("/external-books/<int:book_id>/cover", methods=["GET"])
+@user_login_required
+def api_serve_personal_book_cover(book_id: int):
+    from ..media.artwork import ArtworkStore, serve_artwork
+
+    book = ub.session.get(ExternalBook, book_id)
+    return serve_artwork(
+        ArtworkStore(ub.app_DB_path, "external_book_covers"),
+        book.cover_filename if book else None,
+    )
 
 
 @spa.route("/api/v2/kindle", methods=["GET"])

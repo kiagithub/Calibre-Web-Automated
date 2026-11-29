@@ -10,8 +10,10 @@ import { HighlightsPage } from "./pages/HighlightsPage";
 import { HomePage } from "./pages/HomePage";
 import { KindlePage } from "./pages/KindlePage";
 import { LocationsPage } from "./pages/LocationsPage";
+import { LoginPage } from "./pages/LoginPage";
 import { MovieDetailPage } from "./pages/MovieDetailPage";
 import { MoviesPage } from "./pages/MoviesPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { ShelvesPage } from "./pages/ShelvesPage";
 import { WishlistPage } from "./pages/WishlistPage";
 
@@ -38,7 +40,8 @@ export function App() {
   }, []);
 
   const refreshStatus = useCallback(() => {
-    apiGet<{ connected: boolean; device?: { name?: string } }>("/kindle/api/status")
+    if (window.location.pathname.endsWith("/login")) return;
+    apiGet<{ connected: boolean; device?: { name?: string } }>("/api/v2/kindle/status")
       .then((res) => {
         setKindleConnected(Boolean(res.connected));
         if (res.device?.name) setKindleName(res.device.name);
@@ -54,8 +57,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    refreshMe();
-    refreshStatus();
+    if (!window.location.pathname.endsWith("/login")) {
+      refreshMe();
+      refreshStatus();
+    }
     const timer = window.setInterval(refreshStatus, 10000);
     return () => window.clearInterval(timer);
   }, [refreshMe, refreshStatus]);
@@ -63,6 +68,17 @@ export function App() {
   return (
     <BrowserRouter basename="/app">
       <Routes>
+        <Route
+          path="login"
+          element={
+            <LoginPage
+              onLoggedIn={() => {
+                refreshMe();
+                refreshStatus();
+              }}
+            />
+          }
+        />
         <Route
           element={
             <Layout
@@ -132,6 +148,7 @@ export function App() {
           <Route path="shelves/:id" element={<ShelvesPage />} />
           <Route path="locations" element={<LocationsPage key={refreshTick} />} />
           <Route path="wishlist" element={<WishlistPage />} />
+          <Route path="settings" element={<SettingsPage onUpdated={refreshMe} />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

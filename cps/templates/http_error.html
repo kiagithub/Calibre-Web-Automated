@@ -1,60 +1,22 @@
 <!DOCTYPE html>
-<html class="http-error">
-  <head>
-    <title>{{ instance }} | HTTP Error ({{ error_code }})</title>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
-    <meta name="mobile-web-app-capable" content="yes">
-    {% if g.google_site_verification|length > 0 %}
-      <meta name="google-site-verification" content="{{g.google_site_verification}}">
-    {% endif %}    
-
-    <!-- Bootstrap -->
-    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
-    <link rel="shortcut icon" href="{{ url_for('static', filename='favicon.ico') }}">
-    <link href="{{ url_for('static', filename='css/libs/bootstrap.min.css') }}" rel="stylesheet" media="screen">
-    <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet" media="screen">
-    {% if g.current_theme == 1 %}
-       <link href="{{ url_for('static', filename='css/caliBlur.css') }}" rel="stylesheet" media="screen">
-    {% endif %}
-  </head>
-  <body>
-  <div class="container-fluid" style="overflow-y: auto">
-  <div class="row">
-    <div class="col">
-        <h1  class="text-center">{{instance}}</h1>
-        <h1  class="text-center">{{ error_code }}</h1>
-        <h3>{{ error_name }}</h3>
-    </div>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GhoLib — {{ error_code }}</title>
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0f1726; color: #e2e8f0; display: grid; place-items: center; min-height: 100vh; }
+    .card { max-width: 480px; padding: 28px; border-radius: 16px; background: #162133; border: 1px solid #334155; text-align: center; }
+    h1 { margin: 0 0 8px; font-size: 24px; color: #fbbf24; }
+    p { margin: 0 0 18px; font-size: 14px; color: #cbd5e1; }
+    a { display: inline-block; padding: 10px 18px; border-radius: 10px; background: #fbbf24; color: #0f1726; font-weight: 600; text-decoration: none; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>{{ error_code }} — {{ error_name }}</h1>
+    <p>{{ error_message }}</p>
+    <a href="/app/">Return to GhoLib</a>
   </div>
-  <div class="row">
-    <div class="col-md-offset-4 text-left">
-        {% if unconfigured %}
-            <div>{{_('Calibre-Web Automated Instance is unconfigured, please contact your administrator')}}</div>
-        {% endif %}
-      {% for element in error_stack %}
-        <div>{{ element }}</div>
-      {% endfor %}
-    </div>
-   </div>
-  {% if issue %}
-    <div class="row">
-    <div class="col errorlink">Please report this issue with all related information:
-        <a href="https://github.com/crocodilestick/calibre-web-automated/issues/new/choose">{{_('Create Issue')}}</a>
-    </div>
-      </div>
-    {% endif %}
-    <div class="row">
-      <div class="col errorlink">
-      {% if not unconfigured %}
-        <a href="{{url_for('web.index')}}" title="{{ _('Return to Home') }}">{{_('Return to Home')}}</a>
-      {% else %}
-        <a href="{{url_for('web.logout')}}" title="{{ _('Logout User') }}">{{ _('Logout User') }}</a>
-      {% endif %}
-      </div>
-    </div>
-  </div>
-  </body>
+</body>
 </html>
