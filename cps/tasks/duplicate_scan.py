@@ -24,8 +24,8 @@ from cps.services.worker import CalibreTask, STAT_CANCELLED, STAT_ENDED
 from cps.ub import init_db_thread
 
 # Access CWA DB (scripts path)
-if '/app/calibre-web-automated/scripts/' not in sys.path:
-    sys.path.insert(1, '/app/calibre-web-automated/scripts/')
+if '/app/gholib/scripts/' not in sys.path:
+    sys.path.insert(1, '/app/gholib/scripts/')
 from cwa_db import CWA_DB
 
 log = logger.create()

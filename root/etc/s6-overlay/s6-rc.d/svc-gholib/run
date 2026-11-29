@@ -2,6 +2,7 @@
 # shellcheck shell=bash
 
 export CALIBRE_DBPATH=/config
+export PYTHONPATH=/app/gholib:/app/gholib/scripts
 
 exec \
     s6-notifyoncheck -d -n 300 -w 1000 -c "nc -z localhost ${GHOLIB_PORT:-8083}" \

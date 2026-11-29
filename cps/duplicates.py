@@ -26,7 +26,7 @@ from .render_template import render_title_template
 from .cw_login import current_user
 
 import sys
-sys.path.insert(1, '/app/calibre-web-automated/scripts/')
+sys.path.insert(1, '/app/gholib/scripts/')
 from cwa_db import CWA_DB
 
 duplicates = Blueprint('duplicates', __name__)

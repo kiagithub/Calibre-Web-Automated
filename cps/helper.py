@@ -62,7 +62,7 @@ from .subproc_wrapper import process_wait, process_open
 _pending_thumbnail_books = set()
 
 import sys
-sys.path.insert(1, '/app/calibre-web-automated/scripts/')
+sys.path.insert(1, '/app/gholib/scripts/')
 from cwa_db import CWA_DB
 from .services.worker import WorkerThread, STAT_FINISH_SUCCESS
 from .tasks.mail import TaskEmail

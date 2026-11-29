@@ -348,7 +348,7 @@ def edit_selected_books():
                     }
 
                     now = datetime.now()
-                    log_path = f'/app/calibre-web-automated/metadata_change_logs/{now.strftime("%Y%m%d%H%M%S")}-{book.id}.json'
+                    log_path = f'/app/gholib/metadata_change_logs/{now.strftime("%Y%m%d%H%M%S")}-{book.id}.json'
                     with open(log_path, 'w', encoding='utf-8') as f:
                         json.dump(log_payload, f, indent=4, ensure_ascii=False)
                     log.debug(f"Created metadata change log for book {book.id} with changes: {list(log_payload.keys())}")
@@ -618,7 +618,7 @@ def edit_book_param(param, vals):
                 }
 
                 now = datetime.now()
-                log_path = f'/app/calibre-web-automated/metadata_change_logs/{now.strftime("%Y%m%d%H%M%S")}-{book.id}.json'
+                log_path = f'/app/gholib/metadata_change_logs/{now.strftime("%Y%m%d%H%M%S")}-{book.id}.json'
                 with open(log_path, 'w', encoding='utf-8') as f:
                     json.dump(payload, f, indent=4, ensure_ascii=False)
                 log.debug(f"Created metadata change log for book {book.id} with changes: {list(payload.keys())}")
@@ -787,7 +787,7 @@ def _refresh_duplicates_after_bulk_deletion(book_ids):
 def _queue_duplicate_scan_after_change(book_ids=None):
     """Queue a debounced duplicate scan after manual changes."""
     try:
-        sys.path.insert(1, '/app/calibre-web-automated/scripts/')
+        sys.path.insert(1, '/app/gholib/scripts/')
         from cwa_db import CWA_DB
         from .cwa_functions import queue_debounced_duplicate_scan
 
@@ -1030,7 +1030,7 @@ def do_edit_book(book_id, upload_formats=None):
                 }
 
                 now = datetime.now()
-                log_path = f'/app/calibre-web-automated/metadata_change_logs/{now.strftime("%Y%m%d%H%M%S")}-{book.id}.json'
+                log_path = f'/app/gholib/metadata_change_logs/{now.strftime("%Y%m%d%H%M%S")}-{book.id}.json'
                 with open(log_path, 'w', encoding='utf-8') as f:
                     json.dump(payload, f, indent=4, ensure_ascii=False)
                 log.debug(f"Created metadata change log for book {book.id} with changes: {list(meaningful_changes.keys())}")
@@ -1378,7 +1378,7 @@ def _refresh_duplicates_after_deletion(book_ids):
 
     Falls back to marking the cache stale (a later scan rebuilds it) if that fails.
     """
-    sys.path.insert(1, '/app/calibre-web-automated/scripts/')
+    sys.path.insert(1, '/app/gholib/scripts/')
     try:
         from cps.duplicate_index import (
             _current_max_book_id,
@@ -1399,7 +1399,7 @@ def _refresh_duplicates_after_deletion(book_ids):
 
 def _invalidate_duplicate_cache():
     try:
-        sys.path.insert(1, '/app/calibre-web-automated/scripts/')
+        sys.path.insert(1, '/app/gholib/scripts/')
         from cwa_db import CWA_DB
         CWA_DB().invalidate_duplicate_cache()
     except Exception as e:

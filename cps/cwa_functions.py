@@ -32,7 +32,7 @@ from werkzeug.utils import secure_filename
 from .web import cwa_get_num_books_in_library
 
 import sys
-sys.path.insert(1, '/app/calibre-web-automated/scripts/')
+sys.path.insert(1, '/app/gholib/scripts/')
 from cwa_db import CWA_DB
 from .services.background_scheduler import BackgroundScheduler, DateTrigger
 from .services.worker import WorkerThread, STAT_FINISH_SUCCESS, STAT_FAIL, STAT_ENDED, STAT_CANCELLED
@@ -58,7 +58,7 @@ log = logger.create()
 
 # Folder where the log files are stored
 LOG_ARCHIVE = "/config/log_archive"
-DIRS_JSON = "/app/calibre-web-automated/dirs.json"
+DIRS_JSON = "/app/gholib/dirs.json"
 
 # Debounced duplicate scan timer (web process)
 _duplicate_scan_timer = None
@@ -246,7 +246,7 @@ def get_ingest_queue_size():
 def refresh_library(app):
     with app.app_context():  # Create app context for session
         ingest_dir = get_ingest_dir()
-        result = subprocess.run(['python3', '/app/calibre-web-automated/scripts/ingest_processor.py', ingest_dir])
+        result = subprocess.run(['python3', '/app/gholib/scripts/ingest_processor.py', ingest_dir])
         return_code = result.returncode
 
         # Add empty list for messages in app context if a list doesn't already exist
@@ -1713,7 +1713,7 @@ def show_full_epub_fixer_with_paths_fixes():
 @login_required_if_no_ano
 @admin_required
 def cwa_flash_status():
-    result = subprocess.run(['/app/calibre-web-automated/scripts/check-cwa-services.sh'])
+    result = subprocess.run(['/app/gholib/scripts/check-cwa-services.sh'])
     services_status = result.returncode
 
     match services_status:
@@ -1839,7 +1839,7 @@ def get_log_dates(logs) -> dict[str,str]:
 ##———————————————————END OF SHARED VARIABLES & FUNCTIONS———————————————————————##
 
 def convert_library_start(queue):
-    cl_process = subprocess.Popen(['python3', '/app/calibre-web-automated/scripts/convert_library.py'])
+    cl_process = subprocess.Popen(['python3', '/app/gholib/scripts/convert_library.py'])
     queue.put(cl_process)
 
 def get_tmp_conversion_dir() -> str:
@@ -2020,9 +2020,9 @@ def get_status():
 
 def epub_fixer_start(queue, input_file: str | None = None):
     if input_file:
-        ef_process = subprocess.Popen(['python3', '/app/calibre-web-automated/scripts/kindle_epub_fixer.py', '--input_file', input_file])
+        ef_process = subprocess.Popen(['python3', '/app/gholib/scripts/kindle_epub_fixer.py', '--input_file', input_file])
     else:
-        ef_process = subprocess.Popen(['python3', '/app/calibre-web-automated/scripts/kindle_epub_fixer.py', '--all'])
+        ef_process = subprocess.Popen(['python3', '/app/gholib/scripts/kindle_epub_fixer.py', '--all'])
     queue.put(ef_process)
 
 def is_epub_fixer_finished() -> bool:
@@ -2147,7 +2147,7 @@ def request_epub_fixer_cancel():
         subprocess.run([
             "pkill",
             "-f",
-            "/app/calibre-web-automated/scripts/kindle_epub_fixer.py"
+            "/app/gholib/scripts/kindle_epub_fixer.py"
         ], check=False)
     except Exception as e:
         log.error(f"Failed to terminate epub fixer process: {e}")

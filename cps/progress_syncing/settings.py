@@ -12,7 +12,7 @@ import sqlite3
 import sys
 
 # Access CWA_DB from scripts path (consistent with existing patterns)
-sys.path.insert(1, '/app/calibre-web-automated/scripts/')
+sys.path.insert(1, '/app/gholib/scripts/')
 
 
 def _read_setting_directly():

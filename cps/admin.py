@@ -226,8 +226,8 @@ def trigger_hardcover_auto_fetch():
         
         # Get settings
         import sys as _sys
-        if '/app/calibre-web-automated/scripts/' not in _sys.path:
-            _sys.path.insert(1, '/app/calibre-web-automated/scripts/')
+        if '/app/gholib/scripts/' not in _sys.path:
+            _sys.path.insert(1, '/app/gholib/scripts/')
         from cwa_db import CWA_DB
         from cps.tasks.auto_hardcover_id import TaskAutoHardcoverID
         from cps.services.worker import WorkerThread
@@ -499,7 +499,7 @@ def update_thumbnails():
 
 def cwa_get_package_versions() -> tuple[str, str, str, str]:
     try:
-        with open("/app/CWA_RELEASE", "r") as f:
+        with open("/app/GHOLIB_RELEASE", "r") as f:
             cwa_version = f.read()
     except Exception:
         cwa_version = "Unknown"

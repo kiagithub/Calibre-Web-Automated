@@ -36,7 +36,7 @@ sorted_modules = OrderedDict((sorted(modules.items(), key=lambda x: x[0].casefol
 
 def collect_stats():
     try:
-        with open("/app/CWA_RELEASE", "r") as f:
+        with open("/app/GHOLIB_RELEASE", "r") as f:
             cwa_version = f.read()
     except Exception:
         cwa_version = "Unknown"
