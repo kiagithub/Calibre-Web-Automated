@@ -42,6 +42,7 @@ export function MetadataPickerModal({
   const [candidates, setCandidates] = useState<MetadataCandidate[]>([]);
   const [loading, setLoading] = useState(false);
   const [applyingIdx, setApplyingIdx] = useState<number | null>(null);
+  const [failedCovers, setFailedCovers] = useState<Record<number, boolean>>({});
   const [error, setError] = useState("");
 
   const fetchCandidates = useCallback(
@@ -59,6 +60,7 @@ export function MetadataPickerModal({
           setQuery(res.query || bookTitle);
         }
         setCandidates(res.candidates || []);
+        setFailedCovers({});
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to search metadata providers");
       } finally {
@@ -175,12 +177,13 @@ export function MetadataPickerModal({
                   }`}
                 >
                   <div className="w-16 h-24 shrink-0 rounded-lg overflow-hidden bg-slate-900 border border-slate-700/70">
-                    {cand.cover_proxy_url || cand.cover ? (
+                    {(cand.cover_proxy_url || cand.cover) && !failedCovers[idx] ? (
                       <img
                         src={cand.cover_proxy_url || cand.cover}
                         alt={cand.title}
                         className="w-full h-full object-cover"
                         loading="lazy"
+                        onError={() => setFailedCovers((prev) => ({ ...prev, [idx]: true }))}
                       />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-slate-600">

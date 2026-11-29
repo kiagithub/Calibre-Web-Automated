@@ -617,10 +617,16 @@ _ALLOWED_COVER_HOST_SUFFIXES = (
     "media-amazon.com",
     "ssl-images-amazon.com",
     "images-amazon.com",
+    "amazon.com",
     "books.google.com",
+    "google.com",
     "googleusercontent.com",
+    "googleapis.com",
     "openlibrary.org",
+    "archive.org",
     "hardcover.app",
+    "ibdb.dev",
+    "isbndb.com",
     "gr-assets.com",
     "image.tmdb.org",
     "cloudfront.net",
@@ -640,6 +646,29 @@ def _is_allowed_cover_url(raw_url: str) -> bool:
     return any(host == suffix or host.endswith(f".{suffix}") for suffix in _ALLOWED_COVER_HOST_SUFFIXES)
 
 
+def _fetch_cover_bytes(url: str) -> tuple[bytes, str] | None:
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    }
+    try:
+        resp = requests.get(url, headers=headers, timeout=6, allow_redirects=True)
+    except Exception:
+        return None
+    if resp.status_code != 200 or not resp.content or len(resp.content) > 5 * 1024 * 1024:
+        return None
+    data = resp.content
+    if data.startswith(b"\xff\xd8\xff"):
+        return data, "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return data, "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return data, "image/webp"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return data, "image/gif"
+    return None
+
+
 @spa.route("/api/v2/cover-proxy", methods=["GET"])
 @user_login_required
 def api_cover_proxy():
@@ -647,27 +676,14 @@ def api_cover_proxy():
     if not _is_allowed_cover_url(raw_url):
         abort(400)
     clean_url = raw_url.replace("&edge=curl", "").replace("http://books.google.com/", "https://books.google.com/")
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
-        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-    }
-    try:
-        resp = requests.get(clean_url, headers=headers, timeout=6, allow_redirects=True)
-    except Exception:
-        abort(502)
-    if resp.status_code != 200 or not resp.content or len(resp.content) > 5 * 1024 * 1024:
+    result = _fetch_cover_bytes(clean_url)
+    # Google Books often 404s when &fife=w800-h900 is appended; retry without fife parameter
+    if result is None and "&fife=" in clean_url:
+        fallback_url = re.sub(r"&fife=[^&]+", "", clean_url)
+        result = _fetch_cover_bytes(fallback_url)
+    if result is None:
         abort(404)
-    data = resp.content
-    if data.startswith(b"\xff\xd8\xff"):
-        mime = "image/jpeg"
-    elif data.startswith(b"\x89PNG\r\n\x1a\n"):
-        mime = "image/png"
-    elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        mime = "image/webp"
-    elif data[:6] in (b"GIF87a", b"GIF89a"):
-        mime = "image/gif"
-    else:
-        abort(415)
+    data, mime = result
     return Response(data, mimetype=mime, headers={"Cache-Control": "public, max-age=3600"})
 
 
