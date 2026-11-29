@@ -201,3 +201,45 @@ def test_kindle_metadata_prioritization_and_candidate_opf(tmp_path):
     assert "Founding Brothers (Vintage Edition)" in opf_text
     assert "B000FBJF32" in opf_text
 
+
+def test_unrelated_book_title_is_rejected_for_house_of_government():
+    from types import SimpleNamespace
+    from cps.kindle_usb.service import (
+        _score_metadata_record,
+        _short_meaningful_query,
+        _title_similarity,
+    )
+
+    want = "The House of Government A Saga of the Russian Revolution"
+    assert _short_meaningful_query(want) == "The House of Government A Saga"
+
+    unrelated_mao = SimpleNamespace(
+        title="Mao",
+        authors=["Jung Chang"],
+        source=SimpleNamespace(id="amazon", description="Amazon Books"),
+        identifiers={"amazon": "B999999999"},
+        cover="https://example.com/mao.jpg",
+        publishedDate="2005-01-01",
+        tags=["History"],
+        description="Biography of Mao.",
+        publisher="Knopf",
+        url="https://www.amazon.com/dp/B999999999",
+    )
+    real_match = SimpleNamespace(
+        title="The House of Government: A Saga of the Russian Revolution",
+        authors=["Yuri Slezkine"],
+        source=SimpleNamespace(id="google", description="Google Books"),
+        identifiers={"isbn": "9780691176949"},
+        cover="https://example.com/house.jpg",
+        publishedDate="2017-08-07",
+        tags=["History"],
+        description="A saga of the Russian Revolution.",
+        publisher="Princeton University Press",
+        url="https://books.google.com/books?id=house",
+    )
+
+    assert _title_similarity(want, "Mao") == 0.0
+    assert _score_metadata_record(unrelated_mao, want, ["Yuri Slezkine"], provider_rank=0) < 0
+    assert _score_metadata_record(real_match, want, ["Yuri Slezkine"], provider_rank=0) > 60
+
+

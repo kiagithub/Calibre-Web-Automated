@@ -433,6 +433,73 @@ def _parse_calibredb_added_id(output: str) -> int | None:
     return None
 
 
+_TITLE_STOPWORDS = frozenset(
+    {
+        "the", "a", "an", "of", "and", "or", "in", "on", "to", "for", "with", "by", "at", "from", "as", "is",
+        "into", "over", "under", "about", "after", "before", "between", "through", "novel", "book", "edition",
+    }
+)
+
+
+def _significant_title_words(text: str) -> list[str]:
+    words = [w for w in normalize_key(text).split() if len(w) > 1]
+    sig = [w for w in words if w not in _TITLE_STOPWORDS]
+    return sig or words
+
+
+def _title_similarity(want_title: str, rec_title: str) -> float:
+    """Return a 0.0-1.0 title relevance score to prevent unrelated books from overwriting titles."""
+    want_norm = normalize_key(want_title)
+    rec_norm = normalize_key(rec_title)
+    if not want_norm or not rec_norm:
+        return 0.0
+    if want_norm == rec_norm:
+        return 1.0
+
+    want_sig = _significant_title_words(want_title)
+    rec_sig = _significant_title_words(rec_title)
+    if not want_sig or not rec_sig:
+        return 0.0
+
+    want_set = set(want_sig)
+    rec_set = set(rec_sig)
+    shared = want_set & rec_set
+    if not shared:
+        return 0.0
+
+    # Containment ratio relative to the shorter title (handles "The House of Government" vs full subtitle)
+    min_len = min(len(want_set), len(rec_set))
+    max_len = max(len(want_set), len(rec_set))
+    containment = len(shared) / min_len
+    jaccard = len(shared) / len(want_set | rec_set)
+
+    # Guard against a 1-word generic title (e.g. "House" or "Revolution") matching a long title
+    if len(shared) == 1 and min_len == 1 and max_len >= 3:
+        if rec_norm in want_norm and len(rec_norm) >= 6:
+            return 0.55
+        return 0.25
+
+    if (want_norm in rec_norm or rec_norm in want_norm) and len(shared) >= min(2, min_len):
+        return max(0.85, containment)
+
+    return round(0.7 * containment + 0.3 * jaccard, 3)
+
+
+def _short_meaningful_query(core: str, target_sig_words: int = 3) -> str:
+    """Build a shorter fallback query that keeps at least `target_sig_words` non-stop words."""
+    words = core.split()
+    out: list[str] = []
+    sig_count = 0
+    for w in words:
+        out.append(w)
+        norm_w = normalize_key(w)
+        if len(norm_w) > 1 and norm_w not in _TITLE_STOPWORDS:
+            sig_count += 1
+        if sig_count >= target_sig_words:
+            break
+    return " ".join(out)
+
+
 def _is_kindle_record(record: Any) -> bool:
     """Return True if a MetaRecord originates from Amazon/Kindle or carries a Kindle ASIN."""
     source = getattr(record, "source", None)
@@ -456,16 +523,24 @@ def _score_metadata_record(
     prefer_kindle: bool = True,
     provider_rank: int = 0,
 ) -> int:
-    """Rank provider MetaRecord candidates by match quality, Kindle priority, and completeness."""
-    score = 0
-    rec_title = normalize_key(getattr(record, "title", ""))
-    want_title = normalize_key(core_title)
-    if rec_title == want_title:
-        score += 40
-    elif want_title and want_title in rec_title:
-        score += 25
-    elif rec_title and rec_title in want_title:
-        score += 15
+    """Rank provider MetaRecord candidates by match quality, Kindle priority, and completeness.
+
+    Returns a negative score when the candidate title is unrelated (and has no exact ASIN match)
+    so unrelated books can never overwrite the imported book's real title.
+    """
+    want_asin = (asin or "").strip().upper()
+    idents = getattr(record, "identifiers", None) or {}
+    rec_asin = ""
+    if isinstance(idents, dict):
+        rec_asin = str(idents.get("amazon") or idents.get("mobi-asin") or "").strip().upper()
+    exact_asin_match = bool(want_asin and rec_asin and want_asin == rec_asin)
+
+    rec_title_raw = str(getattr(record, "title", "") or "")
+    sim = _title_similarity(core_title, rec_title_raw)
+    if not exact_asin_match and sim < 0.45:
+        return -100
+
+    score = int(round(sim * 45))
 
     rec_authors = [normalize_key(a) for a in (getattr(record, "authors", None) or [])]
     for want_author in authors:
@@ -477,12 +552,7 @@ def _score_metadata_record(
             score += 25
             break
 
-    want_asin = (asin or "").strip().upper()
-    idents = getattr(record, "identifiers", None) or {}
-    rec_asin = ""
-    if isinstance(idents, dict):
-        rec_asin = str(idents.get("amazon") or idents.get("mobi-asin") or "").strip().upper()
-    if want_asin and rec_asin and want_asin == rec_asin:
+    if exact_asin_match:
         score += 120
 
     if prefer_kindle and _is_kindle_record(record):
@@ -674,14 +744,16 @@ def _collect_ranked_metadata_records(
     raw_items: list[tuple[Any, int]] = []
     search_queries: list[str] = [primary_query]
     if not query_override:
-        core_words = core.split()
         if first_author and core and core != primary_query:
             search_queries.append(core)
-        if len(core_words) > 3:
-            search_queries.append(" ".join(core_words[:3]))
+        short_q = _short_meaningful_query(core, target_sig_words=3)
+        if short_q and short_q not in search_queries:
+            search_queries.append(short_q)
 
+    scored: list[tuple[Any, int, bool, int]] = []
     if providers:
         for q_try in search_queries:
+            batch: list[tuple[Any, int]] = []
             with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(providers), 6)) as pool:
                 futures = [pool.submit(p.search, q_try, "", "en") for p in providers]
                 done, _ = concurrent.futures.wait(futures, timeout=timeout)
@@ -690,13 +762,26 @@ def _collect_ranked_metadata_records(
                         res = fut.result()
                         if res:
                             for idx, rec in enumerate(res[:per_provider_limit]):
-                                raw_items.append((rec, idx))
+                                batch.append((rec, idx))
                     except Exception:
                         continue
-            if raw_items:
+            raw_items.extend(batch)
+            # Only stop trying fallback queries once we have at least one title-relevant match
+            has_relevant = any(
+                _score_metadata_record(
+                    rec,
+                    core or primary_query,
+                    author_list,
+                    asin=asin,
+                    prefer_kindle=prefer_kindle,
+                    provider_rank=idx,
+                )
+                > 0
+                for rec, idx in batch
+            )
+            if has_relevant:
                 break
 
-    scored: list[tuple[Any, int, bool, int]] = []
     for rec, provider_rank in raw_items:
         score = _score_metadata_record(
             rec,
@@ -836,6 +921,9 @@ def fetch_online_metadata_and_cover(
             prefer_kindle=True,
         )
 
+        # Reject unrelated books (score <= 0) so auto-import/refresh never overwrites the real title
+        scored = [item for item in scored if item[1] > 0]
+
         if scored:
             ranked = [item[0] for item in scored]
             best = ranked[0]
@@ -908,6 +996,18 @@ def fetch_online_metadata_and_cover(
         has_opf = opf_path.is_file() and opf_path.stat().st_size > 0
         has_cover = cover_path.is_file() and cover_path.stat().st_size > 0
         if proc.returncode == 0 and (has_opf or has_cover):
+            if has_opf:
+                opf_text = opf_path.read_text(encoding="utf-8", errors="ignore")
+                m_title = re.search(r"<dc:title[^>]*>(.*?)</dc:title>", opf_text, re.IGNORECASE | re.DOTALL)
+                if m_title:
+                    opf_title = re.sub(r"<[^>]+>", "", m_title.group(1)).strip()
+                    if opf_title and _title_similarity(core, opf_title) < 0.45:
+                        log.warning(
+                            "Rejecting unrelated fetch-ebook-metadata match %r for requested book %r",
+                            opf_title,
+                            core,
+                        )
+                        return None, None, None
             return (opf_path if has_opf else None, cover_path if has_cover else None, core)
     except (subprocess.TimeoutExpired, OSError):
         pass
