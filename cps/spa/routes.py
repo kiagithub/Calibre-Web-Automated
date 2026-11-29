@@ -1202,8 +1202,9 @@ def api_search_books_online():
         return jsonify({"results": []})
     from .. import search_metadata
 
-    preferred_ids = ("google", "openlibrary", "hardcover", "ibdb")
-    providers = [p for p in search_metadata.cl if getattr(p, "__id__", "") in preferred_ids] or list(search_metadata.cl)[:3]
+    preferred_ids = ("amazon", "google", "openlibrary", "hardcover", "ibdb")
+    providers_by_id = {getattr(p, "__id__", ""): p for p in search_metadata.cl}
+    providers = [providers_by_id[pid] for pid in preferred_ids if pid in providers_by_id] or list(search_metadata.cl)[:4]
     results: list[dict[str, Any]] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(providers), 5)) as pool:
         futures = [pool.submit(p.search, q, "", "en") for p in providers]
@@ -1211,7 +1212,9 @@ def api_search_books_online():
         for fut in done:
             try:
                 for rec in (fut.result() or [])[:5]:
-                    idents = getattr(rec, "identifiers", None) or {}
+                    idents = dict(getattr(rec, "identifiers", None) or {})
+                    raw_cover = str(getattr(rec, "cover", "") or "").strip()
+                    src = getattr(rec, "source", None)
                     results.append(
                         {
                             "title": getattr(rec, "title", "") or "",
@@ -1219,14 +1222,21 @@ def api_search_books_online():
                             "publisher": getattr(rec, "publisher", "") or "",
                             "pubdate": getattr(rec, "publishedDate", "") or "",
                             "description": sanitize_description_html(getattr(rec, "description", "") or ""),
-                            "cover_url": getattr(rec, "cover", "") or "",
+                            "cover_url": raw_cover,
+                            "cover_proxy_url": f"/api/v2/cover-proxy?url={quote(raw_cover, safe='')}"
+                            if raw_cover.startswith(("http://", "https://"))
+                            else "",
                             "isbn_13": str(idents.get("isbn") or idents.get("isbn13") or ""),
-                            "source": getattr(rec, "source", None).description if getattr(rec, "source", None) else "",
+                            "asin": str(idents.get("amazon") or idents.get("mobi-asin") or ""),
+                            "identifiers": idents,
+                            "url": str(getattr(rec, "url", "") or ""),
+                            "source_id": str(getattr(src, "id", "") or ""),
+                            "source": str(getattr(src, "description", "") or getattr(src, "id", "") or ""),
                         }
                     )
             except Exception:
                 continue
-    return jsonify({"results": results[:15]})
+    return jsonify({"results": results[:18]})
 
 
 @spa.route("/api/v2/search/movies", methods=["GET"])
@@ -1240,8 +1250,15 @@ def api_search_movies_online():
     if not client.configured:
         return jsonify({"results": [], "error": "TMDB API key/token not configured in .env."})
     try:
-        results = client.search(q, year)
-        return jsonify({"results": results[:12]})
+        results = client.search(q, year)[:12]
+        for item in results:
+            raw_poster = str(item.get("poster_url") or "").strip()
+            item["poster_proxy_url"] = (
+                f"/api/v2/cover-proxy?url={quote(raw_poster, safe='')}"
+                if raw_poster.startswith(("http://", "https://"))
+                else ""
+            )
+        return jsonify({"results": results})
     except Exception as exc:
         return jsonify({"results": [], "error": str(exc)})
 
@@ -1308,22 +1325,39 @@ def api_locations():
     return jsonify({"locations": locations})
 
 
+def _serialize_wishlist_item(r: MediaRequest) -> dict[str, Any]:
+    authors = r.authors or []
+    director = (r.director or "").strip()
+    creator = director if r.content_type == "movie" else ", ".join(authors)
+    raw_cover = (r.cover_url or "").strip()
+    idents = r.identifiers or {}
+    return {
+        "id": int(r.id),
+        "title": r.title,
+        "authors": authors,
+        "director": director,
+        "authors_or_director": creator,
+        "content_type": r.content_type,
+        "status": r.status,
+        "note": r.note or "",
+        "cover_url": raw_cover,
+        "cover_proxy_url": f"/api/v2/cover-proxy?url={quote(raw_cover, safe='')}"
+        if raw_cover.startswith(("http://", "https://"))
+        else "",
+        "identifiers": idents,
+        "release_date": str(idents.get("release_date") or idents.get("pubdate") or ""),
+        "metadata_provider": r.metadata_provider or "",
+        "metadata_id": r.metadata_id or "",
+        "metadata_url": r.metadata_url or "",
+        "created_at": r.created_at.isoformat() if r.created_at else "",
+    }
+
+
 @spa.route("/api/v2/wishlist", methods=["GET"])
 @user_login_required
 def api_wishlist():
     rows = ub.session.query(MediaRequest).order_by(MediaRequest.created_at.desc()).limit(100).all()
-    items = [
-        {
-            "id": int(r.id),
-            "title": r.title,
-            "authors_or_director": getattr(r, "authors_or_director", "") or "",
-            "content_type": r.content_type,
-            "status": r.status,
-            "notes": r.notes or "",
-            "created_at": r.created_at.isoformat() if r.created_at else "",
-        }
-        for r in rows
-    ]
+    items = [_serialize_wishlist_item(r) for r in rows]
     return jsonify({"items": items, "total": len(items)})
 
 
@@ -1335,20 +1369,75 @@ def api_wishlist_create():
     if not title:
         return jsonify({"ok": False, "error": "Title is required."}), 400
     content_type = str(payload.get("content_type") or "book").strip().lower()
-    if content_type not in ("book", "movie"):
+    if content_type not in ("book", "audiobook", "movie"):
         content_type = "book"
+
+    authors_raw = payload.get("authors")
+    if isinstance(authors_raw, list):
+        authors = [str(a).strip() for a in authors_raw if str(a).strip()]
+    else:
+        creator_str = str(payload.get("authors_or_director") or "").strip()
+        authors = [a.strip() for a in creator_str.split(",") if a.strip()] if (creator_str and content_type != "movie") else []
+
+    director = str(payload.get("director") or "").strip()[:300]
+    if not director and content_type == "movie":
+        director = str(payload.get("authors_or_director") or "").strip()[:300]
+
+    identifiers = dict(payload.get("identifiers") or {}) if isinstance(payload.get("identifiers"), dict) else {}
+    cover_url = str(payload.get("cover_url") or "").strip()[:2000]
+    metadata_provider = str(payload.get("metadata_provider") or "").strip()[:50]
+    metadata_id = str(payload.get("metadata_id") or "").strip()[:255]
+    metadata_url = str(payload.get("metadata_url") or "").strip()[:1000]
+    note = str(payload.get("note") or payload.get("notes") or "").strip()[:2000]
+
+    # Enrich movie from TMDB details if tmdb_id was chosen from online search
+    tmdb_id = payload.get("tmdb_id") or identifiers.get("tmdb_id")
+    if content_type == "movie" and tmdb_id:
+        try:
+            client = TMDBClient()
+            if client.configured:
+                details = client.details(int(tmdb_id))
+                if details:
+                    title = str(details.get("title") or title)[:300]
+                    director = str(details.get("director") or director)[:300]
+                    cover_url = str(details.get("poster_url") or cover_url)[:2000]
+                    metadata_provider = "tmdb"
+                    metadata_id = str(details.get("tmdb_id") or tmdb_id)
+                    metadata_url = f"https://www.themoviedb.org/movie/{metadata_id}"
+                    identifiers["tmdb_id"] = metadata_id
+                    if details.get("imdb_id"):
+                        identifiers["imdb_id"] = str(details["imdb_id"])
+                    if details.get("release_date"):
+                        identifiers["release_date"] = str(details["release_date"])
+        except Exception as exc:
+            log.debug("TMDB enrichment for wishlist item skipped: %s", exc)
+
+    if payload.get("release_date") and "release_date" not in identifiers:
+        identifiers["release_date"] = str(payload["release_date"]).strip()[:20]
+    if payload.get("pubdate") and "pubdate" not in identifiers:
+        identifiers["pubdate"] = str(payload["pubdate"]).strip()[:20]
+    if payload.get("isbn_13") and "isbn" not in identifiers:
+        identifiers["isbn"] = str(payload["isbn_13"]).strip()[:32]
+    if payload.get("asin") and "amazon" not in identifiers:
+        identifiers["amazon"] = str(payload["asin"]).strip()[:32]
+
     rec = MediaRequest(
-        title=title,
+        user_id=int(current_user.id),
         content_type=content_type,
         status="pending",
-        notes=str(payload.get("notes") or "").strip()[:2000],
-        requested_by_user_id=int(current_user.id),
+        title=title,
+        director=director,
+        metadata_provider=metadata_provider,
+        metadata_id=metadata_id,
+        metadata_url=metadata_url,
+        cover_url=cover_url,
+        note=note,
     )
-    if hasattr(rec, "authors_or_director"):
-        rec.authors_or_director = str(payload.get("authors_or_director") or "").strip()[:300]
+    rec.authors = authors
+    rec.identifiers = identifiers
     ub.session.add(rec)
     ub.session.commit()
-    return jsonify({"ok": True, "id": int(rec.id)}), 201
+    return jsonify({"ok": True, "id": int(rec.id), "item": _serialize_wishlist_item(rec)}), 201
 
 
 @spa.route("/api/v2/wishlist/<int:item_id>", methods=["PUT"])
@@ -1360,10 +1449,10 @@ def api_wishlist_update(item_id: int):
     payload = request.get_json(silent=True) or {}
     if "status" in payload:
         st = str(payload["status"] or "").strip().lower()
-        if st in ("pending", "approved", "fulfilled", "declined"):
+        if st in ("pending", "approved", "rejected", "fulfilled", "cancelled"):
             rec.status = st
-    if "notes" in payload:
-        rec.notes = str(payload["notes"] or "").strip()[:2000]
+    if "note" in payload or "notes" in payload:
+        rec.note = str(payload.get("note") if "note" in payload else payload.get("notes") or "").strip()[:2000]
     ub.session.commit()
     return jsonify({"ok": True, "id": int(rec.id), "status": rec.status})
 
