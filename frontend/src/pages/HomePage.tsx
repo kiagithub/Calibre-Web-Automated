@@ -2,6 +2,7 @@ import { ArrowRight, BookOpen, Film, Plus, Tablet } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, type BookCard, type MeResponse, type MovieCard } from "../api";
+import { GhoLibMascot } from "../components/GhoLibMascot";
 import { BookCoverCard, MoviePosterCard } from "../components/MediaCards";
 
 interface HomeData {
@@ -36,9 +37,7 @@ export function HomePage({
       {/* Useful GhoLib Overview Header (no book/movie backdrop) */}
       <div className="rounded-2xl bg-[#162133]/90 border border-slate-700/60 p-5 flex flex-wrap items-center justify-between gap-4 shadow-lg shadow-black/20">
         <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400/20 via-teal-400/20 to-indigo-500/25 border border-amber-300/35 flex items-center justify-center text-2xl shrink-0">
-            👻
-          </div>
+          <GhoLibMascot className="w-12 h-12 rounded-2xl" />
           <div className="min-w-0">
             <h1 className="text-xl font-bold text-white tracking-tight leading-tight">
               Welcome back{me?.user.name ? `, ${me.user.name}` : ""}

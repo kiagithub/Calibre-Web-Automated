@@ -8,17 +8,21 @@ import {
   LogOut,
   MapPin,
   Menu,
+  Moon,
   Plus,
   Quote,
   Search,
   Settings,
+  Sun,
   Tablet,
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
 import type { KindleJob, MeResponse } from "../api";
+import { useTheme } from "../hooks/useTheme";
 import { CommandPalette } from "./CommandPalette";
+import { GhoLibMascot } from "./GhoLibMascot";
 
 interface LayoutProps {
   me: MeResponse | null;
@@ -39,6 +43,7 @@ export function Layout({
 }: LayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const { theme, toggleTheme } = useTheme();
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -69,12 +74,7 @@ export function Layout({
     <div className="flex flex-col h-full bg-[#111b2b]/95 border-r border-slate-700/50 w-56 select-none">
       <div className="h-14 px-4 flex items-center justify-between border-b border-slate-700/50">
         <Link to="/" className="inline-flex items-center gap-2.5 font-bold text-base tracking-tight text-white">
-          <span
-            title="GhoLib sticker placeholder"
-            className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-400/25 via-teal-400/25 to-indigo-400/30 border border-amber-300/40 inline-flex items-center justify-center text-lg leading-none shrink-0 shadow-sm"
-          >
-            👻
-          </span>
+          <GhoLibMascot className="w-8 h-8 rounded-lg" />
           <span className="truncate">GhoLib</span>
         </Link>
         <button
@@ -257,6 +257,15 @@ export function Layout({
           </button>
 
           <div className="flex items-center gap-2 ml-auto shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+              aria-label={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#162133] hover:bg-slate-800 border border-slate-700/70 text-slate-300 hover:text-amber-300 transition-colors shrink-0"
+            >
+              {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
             {activeJobs.length > 0 && (
               <Link
                 to="/kindle"

@@ -66,7 +66,7 @@
 
 ### Tier 3 — Media Experience, Portability, & Delight
 
-14. **Custom GhoLib 👻 Brand Pack (SVG Ghost Mascot Sticker, Favicon, PWA Icons, & Light/Dark Theme Switcher)**
+14. **✅ [DONE] Custom GhoLib 👻 Brand Pack (SVG Ghost Mascot Sticker, Favicon, PWA Icons, & Light/Dark Theme Switcher)**
     - **Why:** Replaces the temporary emoji placeholder with a crisp custom GhoLib ghost-with-book/clapperboard SVG mascot, matching PWA app icons (so you can "Install GhoLib" to your Mac Dock or iPhone Home Screen), and a polished Light Mode option.
 
 15. **Progressive Web App (PWA) + Offline Catalog Snapshot**
