@@ -292,5 +292,38 @@ def test_media_review_model_roundtrip(tmp_path):
         engine.dispose()
 
 
+def test_community_review_spoiler_classification_and_ranking():
+    from cps.spa.service import classify_review_spoiler, select_best_community_reviews
+
+    assert not classify_review_spoiler("Gorgeous cinematography and a stellar score throughout.")
+    assert classify_review_spoiler("Warning: major plot twist in the third act completely changes the ending.")
+
+    sf, sp = select_best_community_reviews(
+        [
+            {
+                "external_id": "1",
+                "author": "Alice",
+                "rating": 4.5,
+                "content": "A brilliantly paced sci-fi drama with unforgettable visuals and acting from start to finish.",
+            },
+            {
+                "external_id": "2",
+                "author": "Bob",
+                "rating": 5.0,
+                "content": "Spoilers ahead: when the protagonist dies at the end, the entire story clicks into place.",
+            },
+            {
+                "external_id": "3",
+                "author": "Short",
+                "rating": None,
+                "content": "Good.",
+            },
+        ]
+    )
+    assert len(sf) == 1 and sf[0]["author"] == "Alice"
+    assert len(sp) == 1 and sp[0]["author"] == "Bob"
+
+
+
 
 

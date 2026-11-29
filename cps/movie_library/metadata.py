@@ -133,6 +133,47 @@ class TMDBClient:
             "tmdb_rating": round(float(rating), 1) if isinstance(rating, (int, float)) else None,
         }
 
+    def reviews(self, tmdb_id, max_pages=2):
+        """Fetch community reviews from TMDB's official /movie/{id}/reviews endpoint."""
+        try:
+            tmdb_id = int(tmdb_id)
+        except (TypeError, ValueError) as exc:
+            raise MovieMetadataError("Select a valid TMDB result.") from exc
+        if tmdb_id <= 0:
+            raise MovieMetadataError("Select a valid TMDB result.")
+        collected = []
+        for page in range(1, max_pages + 1):
+            payload = self._get(f"movie/{tmdb_id}/reviews", {"page": page})
+            results = payload.get("results", [])
+            if not isinstance(results, list) or not results:
+                break
+            for item in results:
+                if not isinstance(item, dict):
+                    continue
+                content = _text(item.get("content"))
+                if not content:
+                    continue
+                author_details = item.get("author_details") if isinstance(item.get("author_details"), dict) else {}
+                raw_rating = author_details.get("rating")
+                rating_5 = None
+                if isinstance(raw_rating, (int, float)) and raw_rating > 0:
+                    rating_5 = round(min(5.0, max(0.5, float(raw_rating) / 2.0)) * 2.0) / 2.0
+                collected.append(
+                    {
+                        "external_id": _text(item.get("id")) or f"tmdb-{len(collected)}",
+                        "source": "TMDB",
+                        "author": _text(item.get("author") or author_details.get("username"), "TMDB Reviewer"),
+                        "rating": rating_5,
+                        "content": content,
+                        "url": _text(item.get("url")),
+                        "published_at": _text(item.get("created_at"))[:10],
+                    }
+                )
+            total_pages = payload.get("total_pages", 1)
+            if not isinstance(total_pages, int) or page >= total_pages:
+                break
+        return collected
+
     def details(self, tmdb_id):
         try:
             tmdb_id = int(tmdb_id)

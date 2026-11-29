@@ -231,3 +231,57 @@ def refresh_calibre_book_metadata(
             "title": resolved_title or book.title,
             "message": f"Refreshed metadata{' & cover' if cover_path else ''}{source_label} for '{resolved_title or book.title}'.",
         }
+
+
+import re as _re
+
+_SPOILER_PATTERNS = _re.compile(
+    r"\b("
+    r"spoilers?|spoiler\s+alert|ending|final\s+scene|final\s+act|third\s+act|"
+    r"plot\s+twist|twist\s+ending|the\s+twist|climax|epilogue|dies\s+at\s+the\s+end|"
+    r"gets\s+killed|kills\s+him|kills\s+her|turns\s+out\s+to\s+be|revealed\s+to\s+be|"
+    r"in\s+the\s+end|post[- ]credits"
+    r")\b",
+    _re.IGNORECASE,
+)
+
+
+def classify_review_spoiler(text: str) -> bool:
+    """Return True if a review likely contains spoilers based on explicit warnings or ending/twist language."""
+    if not text:
+        return False
+    return bool(_SPOILER_PATTERNS.search(text))
+
+
+def select_best_community_reviews(
+    raw_reviews: list[dict[str, Any]],
+    *,
+    max_per_bucket: int = 6,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Classify reviews into (spoiler_free, spoilers) and pick the highest-quality entries for each."""
+
+    def _quality_score(r: dict[str, Any]) -> tuple[int, int]:
+        content = str(r.get("content") or "").strip()
+        length = len(content)
+        has_rating = 1 if r.get("rating") is not None else 0
+        # Prefer thoughtful mid-length reviews (150..2200 chars) over 1-liners or massive essays
+        length_score = 3 if 150 <= length <= 2200 else (2 if 60 <= length < 150 else 1)
+        return (has_rating * 2 + length_score, min(length, 1500))
+
+    spoiler_free: list[dict[str, Any]] = []
+    spoilers: list[dict[str, Any]] = []
+    for r in raw_reviews:
+        content = str(r.get("content") or "").strip()
+        if len(content) < 25:
+            continue
+        item = dict(r)
+        is_sp = bool(item.get("is_spoiler")) or classify_review_spoiler(content)
+        item["is_spoiler"] = is_sp
+        if is_sp:
+            spoilers.append(item)
+        else:
+            spoiler_free.append(item)
+
+    spoiler_free.sort(key=_quality_score, reverse=True)
+    spoilers.sort(key=_quality_score, reverse=True)
+    return spoiler_free[:max_per_bucket], spoilers[:max_per_bucket]

@@ -1,7 +1,9 @@
 import {
   Check,
   Copy,
+  DownloadCloud,
   Edit3,
+  ExternalLink,
   Eye,
   EyeOff,
   Loader2,
@@ -11,8 +13,19 @@ import {
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { apiDelete, apiGet, apiPut } from "../api";
+import { apiDelete, apiGet, apiPost, apiPut } from "../api";
 import { GhoLibEmoji } from "./GhoLibMascot";
+
+export interface CommunityReviewItem {
+  id: number;
+  source: string;
+  author: string;
+  rating: number | null;
+  is_spoiler: boolean;
+  content: string;
+  url: string;
+  published_at: string;
+}
 
 export interface MediaReviewItem {
   id: number;
@@ -58,6 +71,15 @@ export function CompanionReviews({
   const [revealedIds, setRevealedIds] = useState<Record<number, boolean>>({});
   const [copiedId, setCopiedId] = useState<number | null>(null);
 
+  // Community reviews (TMDB / Book catalogs)
+  const [commSpoilerFree, setCommSpoilerFree] = useState<CommunityReviewItem[]>([]);
+  const [commSpoilers, setCommSpoilers] = useState<CommunityReviewItem[]>([]);
+  const [extLinks, setExtLinks] = useState<{ name: string; url: string }[]>([]);
+  const [commTab, setCommTab] = useState<"spoiler_free" | "spoilers">("spoiler_free");
+  const [fetchingComm, setFetchingComm] = useState(false);
+  const [commMsg, setCommMsg] = useState("");
+  const [commRevealed, setCommRevealed] = useState<Record<number, boolean>>({});
+
   const isMovie = kind === "movie";
   const accentBtn = isMovie
     ? "bg-teal-400 hover:bg-teal-300 text-slate-950"
@@ -78,7 +100,47 @@ export function CompanionReviews({
       })
       .catch(() => {})
       .finally(() => setLoading(false));
+
+    apiGet<{
+      spoiler_free: CommunityReviewItem[];
+      spoilers: CommunityReviewItem[];
+      external_links: { name: string; url: string }[];
+    }>(`/api/v2/reviews/${kind}/${itemId}/community`)
+      .then((res) => {
+        setCommSpoilerFree(res.spoiler_free || []);
+        setCommSpoilers(res.spoilers || []);
+        setExtLinks(res.external_links || []);
+      })
+      .catch(() => {});
   }, [kind, itemId]);
+
+  const handleFetchCommunity = async () => {
+    setFetchingComm(true);
+    setCommMsg("");
+    try {
+      const res = await apiPost<{
+        ok: boolean;
+        message: string;
+        spoiler_free: CommunityReviewItem[];
+        spoilers: CommunityReviewItem[];
+        external_links: { name: string; url: string }[];
+      }>(`/api/v2/reviews/${kind}/${itemId}/fetch-community`);
+      setCommSpoilerFree(res.spoiler_free || []);
+      setCommSpoilers(res.spoilers || []);
+      setExtLinks(res.external_links || []);
+      setCommMsg(res.message || "");
+      setCommRevealed({});
+      if ((res.spoiler_free || []).length === 0 && (res.spoilers || []).length > 0) {
+        setCommTab("spoilers");
+      } else {
+        setCommTab("spoiler_free");
+      }
+    } catch (err) {
+      setCommMsg(err instanceof Error ? err.message : "Could not fetch online reviews");
+    } finally {
+      setFetchingComm(false);
+    }
+  };
 
   useEffect(() => {
     setEditing(false);
@@ -404,6 +466,173 @@ export function CompanionReviews({
           })}
         </div>
       )}
+
+      {/* Community / Downloaded Best Reviews (TMDB & Book Catalogs) */}
+      <div className="pt-4 border-t border-slate-700/60 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+              Best Online Reviews ({commSpoilerFree.length + commSpoilers.length})
+            </h3>
+            {extLinks.map((lnk) => (
+              <a
+                key={lnk.name}
+                href={lnk.url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0f1726]/85 hover:bg-slate-800 text-[11px] text-slate-300 hover:text-white border border-slate-700/70"
+              >
+                <ExternalLink className="w-3 h-3" /> {lnk.name}
+              </a>
+            ))}
+          </div>
+          <button
+            type="button"
+            disabled={fetchingComm}
+            onClick={handleFetchCommunity}
+            className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-[#0f1726]/85 hover:bg-slate-800 text-slate-200 text-xs font-medium border border-slate-600/70 disabled:opacity-60"
+          >
+            {fetchingComm ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <DownloadCloud className="w-3.5 h-3.5 text-amber-300" />
+            )}
+            {commSpoilerFree.length + commSpoilers.length > 0
+              ? isMovie
+                ? "Refresh TMDB Reviews"
+                : "Refresh Online Reviews"
+              : isMovie
+              ? "Download Best TMDB Reviews"
+              : "Download Online Reviews"}
+          </button>
+        </div>
+
+        {commMsg && <div className="text-xs text-emerald-300">{commMsg}</div>}
+
+        {commSpoilerFree.length + commSpoilers.length > 0 && (
+          <div className="space-y-3">
+            <div className="inline-flex rounded-lg bg-[#0f1726] border border-slate-700/70 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setCommTab("spoiler_free")}
+                className={`h-7 px-3 rounded-md inline-flex items-center gap-1.5 font-medium transition-colors ${
+                  commTab === "spoiler_free"
+                    ? "bg-emerald-500/20 text-emerald-200 border border-emerald-500/35"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" /> Spoiler-Free ({commSpoilerFree.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCommTab("spoilers")}
+                className={`h-7 px-3 rounded-md inline-flex items-center gap-1.5 font-medium transition-colors ${
+                  commTab === "spoilers"
+                    ? "bg-rose-500/20 text-rose-200 border border-rose-500/35"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <EyeOff className="w-3.5 h-3.5" /> Contains Spoilers ({commSpoilers.length})
+              </button>
+            </div>
+
+            {commTab === "spoiler_free" ? (
+              commSpoilerFree.length === 0 ? (
+                <div className="text-xs text-slate-400 py-2">
+                  No spoiler-free reviews in this batch — check the Contains Spoilers tab or Letterboxd/Goodreads links above.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {commSpoilerFree.map((cr) => (
+                    <div
+                      key={cr.id}
+                      className="rounded-xl bg-[#0f1726]/75 border border-slate-700/60 p-3.5 space-y-1.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-slate-100">{cr.author}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                            {cr.source}
+                          </span>
+                          {cr.rating !== null && (
+                            <span className="inline-flex items-center gap-0.5 text-amber-300 font-semibold">
+                              <Star className="w-3 h-3 fill-amber-300" /> {cr.rating.toFixed(1)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 text-slate-400">
+                          {cr.published_at && <span>{cr.published_at}</span>}
+                          {cr.url && (
+                            <a
+                              href={cr.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-amber-300 hover:underline inline-flex items-center gap-0.5"
+                            >
+                              Source <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                      <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-line line-clamp-6">
+                        {cr.content}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : commSpoilers.length === 0 ? (
+              <div className="text-xs text-slate-400 py-2">No spoiler-tagged reviews in this batch.</div>
+            ) : (
+              <div className="space-y-2.5">
+                {commSpoilers.map((cr) => {
+                  const isShown = Boolean(commRevealed[cr.id]);
+                  return (
+                    <div
+                      key={cr.id}
+                      className="rounded-xl bg-rose-950/20 border border-rose-500/30 p-3.5 space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-slate-100">{cr.author}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                            {cr.source}
+                          </span>
+                          {cr.rating !== null && (
+                            <span className="inline-flex items-center gap-0.5 text-amber-300 font-semibold">
+                              <Star className="w-3 h-3 fill-amber-300" /> {cr.rating.toFixed(1)}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCommRevealed((p) => ({ ...p, [cr.id]: !p[cr.id] }))}
+                          className="inline-flex items-center gap-1 h-6 px-2.5 rounded-md bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-500/35 font-medium"
+                        >
+                          {isShown ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                          {isShown ? "Hide" : "Reveal Spoiler"}
+                        </button>
+                      </div>
+                      {isShown ? (
+                        <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-line">{cr.content}</p>
+                      ) : (
+                        <div
+                          onClick={() => setCommRevealed((p) => ({ ...p, [cr.id]: true }))}
+                          className="cursor-pointer select-none py-1"
+                        >
+                          <p className="text-xs text-slate-300 blur-sm opacity-45 line-clamp-2 pointer-events-none">
+                            {cr.content}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

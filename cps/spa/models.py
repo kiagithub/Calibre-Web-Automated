@@ -78,3 +78,40 @@ class MediaReview(Base):
             "created_at": self.created_at.isoformat() if self.created_at else "",
             "updated_at": self.updated_at.isoformat() if self.updated_at else "",
         }
+
+
+class CommunityReview(Base):
+    """Cached community reviews downloaded from TMDB / book providers, classified into spoiler-free vs spoiler."""
+
+    __tablename__ = "community_review"
+    __table_args__ = (
+        UniqueConstraint("media_kind", "item_id", "source", "external_id", name="uq_community_review_ext"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    media_kind = Column(String(20), nullable=False, index=True)  # calibre | personal | movie
+    item_id = Column(Integer, nullable=False, index=True)
+    source = Column(String(40), nullable=False, default="TMDB")
+    external_id = Column(String(120), nullable=False, default="")
+    author = Column(String(160), nullable=False, default="")
+    rating = Column(Float, nullable=True)  # 0.5 .. 5.0
+    is_spoiler = Column(Integer, nullable=False, default=0)  # 0 = spoiler-free, 1 = contains spoilers
+    content = Column(Text, nullable=False, default="")
+    url = Column(String(1000), nullable=False, default="")
+    published_at = Column(String(32), nullable=False, default="")
+    fetched_at = Column(DateTime, nullable=False, default=_utc_now)
+
+    def to_dict(self) -> dict:
+        return {
+            "id": int(self.id),
+            "media_kind": self.media_kind,
+            "item_id": int(self.item_id),
+            "source": self.source or "TMDB",
+            "external_id": self.external_id or "",
+            "author": self.author or "Reviewer",
+            "rating": float(self.rating) if self.rating is not None else None,
+            "is_spoiler": bool(self.is_spoiler),
+            "content": self.content or "",
+            "url": self.url or "",
+            "published_at": self.published_at or "",
+        }

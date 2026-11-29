@@ -46,13 +46,14 @@ from ..movie_library.models import Movie
 from ..usermanagement import user_login_required
 from ..wishlist.models import MediaRequest
 from .jobs import kindle_jobs
-from .models import BOOK_STATUSES, MOVIE_STATUSES, MediaReview, MediaStatus
+from .models import BOOK_STATUSES, MOVIE_STATUSES, CommunityReview, MediaReview, MediaStatus
 from .service import (
     companion_deep_links,
     group_book_editions,
     group_movie_editions,
     list_calibre_book_metadata_candidates,
     refresh_calibre_book_metadata,
+    select_best_community_reviews,
     work_group_key,
 )
 from .thumbnails import get_or_build_webp_thumbnail
@@ -2268,3 +2269,155 @@ def api_reviews_delete(kind: str, item_id: int):
     ub.session.query(MediaReview).filter_by(user_id=uid, media_kind=kind, item_id=item_id).delete()
     ub.session.commit()
     return jsonify({"ok": True})
+
+
+def _review_external_links(kind: str, title: str, tmdb_id: int | None = None) -> list[dict[str, str]]:
+    q = quote((title or "").strip())
+    if not q:
+        return []
+    if kind == "movie":
+        links = [{"name": "Letterboxd", "url": f"https://letterboxd.com/search/{q}/"}]
+        if tmdb_id:
+            links.append({"name": "TMDB Reviews", "url": f"https://www.themoviedb.org/movie/{tmdb_id}/reviews"})
+        return links
+    return [
+        {"name": "Goodreads", "url": f"https://www.goodreads.com/search?q={q}"},
+        {"name": "Hardcover", "url": f"https://hardcover.app/search?q={q}"},
+    ]
+
+
+def _resolve_item_title_and_tmdb(kind: str, item_id: int) -> tuple[str, list[str], int | None, str]:
+    if kind == "movie":
+        movie = ub.session.get(Movie, item_id)
+        if movie is None:
+            abort(404)
+        return movie.title or "", [], movie.tmdb_id, (movie.release_date or "")[:4]
+    if kind == "calibre":
+        book = (
+            calibre_db.session.query(db.Books)
+            .options(joinedload(db.Books.authors))
+            .filter(db.Books.id == item_id)
+            .first()
+        )
+        if book is None:
+            abort(404)
+        authors = [a.name.replace("|", ",") for a in (book.authors or [])]
+        return book.title or "", authors, None, ""
+    book = ub.session.get(ExternalBook, item_id)
+    if book is None:
+        abort(404)
+    return book.title or "", list(book.authors or []), None, ""
+
+
+@spa.route("/api/v2/reviews/<kind>/<int:item_id>/community", methods=["GET"])
+@user_login_required
+def api_community_reviews_list(kind: str, item_id: int):
+    if kind not in ("calibre", "personal", "movie"):
+        abort(404)
+    title, _, tmdb_id, _ = _resolve_item_title_and_tmdb(kind, item_id)
+    rows = (
+        ub.session.query(CommunityReview)
+        .filter_by(media_kind=kind, item_id=item_id)
+        .order_by(CommunityReview.rating.desc().nullslast(), CommunityReview.id.asc())
+        .all()
+    )
+    serialized = [r.to_dict() for r in rows]
+    return jsonify(
+        {
+            "spoiler_free": [r for r in serialized if not r["is_spoiler"]],
+            "spoilers": [r for r in serialized if r["is_spoiler"]],
+            "total": len(serialized),
+            "external_links": _review_external_links(kind, title, tmdb_id),
+        }
+    )
+
+
+@spa.route("/api/v2/reviews/<kind>/<int:item_id>/fetch-community", methods=["POST"])
+@user_login_required
+def api_community_reviews_fetch(kind: str, item_id: int):
+    if kind not in ("calibre", "personal", "movie"):
+        abort(404)
+    title, authors, tmdb_id, year = _resolve_item_title_and_tmdb(kind, item_id)
+    raw_reviews: list[dict[str, Any]] = []
+
+    if kind == "movie":
+        client = TMDBClient()
+        if not client.configured:
+            return jsonify({"ok": False, "error": "TMDB is not configured in .env."}), 400
+        try:
+            if not tmdb_id:
+                hits = client.search(title, year or None)
+                if hits:
+                    tmdb_id = hits[0].get("tmdb_id")
+            if not tmdb_id:
+                return jsonify({"ok": False, "error": "Could not find this movie on TMDB."}), 404
+            raw_reviews = client.reviews(int(tmdb_id), max_pages=2)
+        except Exception as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+    else:
+        # For books, pull editorial/community overview snippets from Google Books / Open Library / Amazon
+        from ..kindle_usb.service import search_metadata_candidates
+
+        cands = search_metadata_candidates(title=title, authors=authors, limit=8)
+        for idx, c in enumerate(cands):
+            desc = re.sub(r"<[^>]+>", " ", str(c.get("description") or "")).strip()
+            if len(desc) < 40:
+                continue
+            raw_reviews.append(
+                {
+                    "external_id": f"{c.get('source_id') or 'book'}-{idx}",
+                    "source": c.get("source_name") or "Book Catalog",
+                    "author": f"{c.get('source_name') or 'Catalog'} Editorial",
+                    "rating": float(c["rating"]) if c.get("rating") else None,
+                    "content": desc[:2500],
+                    "url": str(c.get("url") or ""),
+                    "published_at": str(c.get("publishedDate") or "")[:10],
+                }
+            )
+
+    sf_list, sp_list = select_best_community_reviews(raw_reviews, max_per_bucket=6)
+    selected = sf_list + sp_list
+
+    # Replace cached community reviews for this item
+    ub.session.query(CommunityReview).filter_by(media_kind=kind, item_id=item_id).delete()
+    for item in selected:
+        ub.session.add(
+            CommunityReview(
+                media_kind=kind,
+                item_id=item_id,
+                source=str(item.get("source") or "Online")[:40],
+                external_id=str(item.get("external_id") or "")[:120],
+                author=str(item.get("author") or "Reviewer")[:160],
+                rating=item.get("rating"),
+                is_spoiler=1 if item.get("is_spoiler") else 0,
+                content=str(item.get("content") or "")[:8000],
+                url=str(item.get("url") or "")[:1000],
+                published_at=str(item.get("published_at") or "")[:32],
+            )
+        )
+    ub.session.commit()
+
+    rows = (
+        ub.session.query(CommunityReview)
+        .filter_by(media_kind=kind, item_id=item_id)
+        .order_by(CommunityReview.rating.desc().nullslast(), CommunityReview.id.asc())
+        .all()
+    )
+    serialized = [r.to_dict() for r in rows]
+    sf_out = [r for r in serialized if not r["is_spoiler"]]
+    sp_out = [r for r in serialized if r["is_spoiler"]]
+    msg = (
+        f"Downloaded {len(sf_out)} spoiler-free and {len(sp_out)} spoiler review(s)."
+        if serialized
+        else "No community reviews available online for this title yet."
+    )
+    return jsonify(
+        {
+            "ok": True,
+            "message": msg,
+            "spoiler_free": sf_out,
+            "spoilers": sp_out,
+            "total": len(serialized),
+            "external_links": _review_external_links(kind, title, tmdb_id),
+        }
+    )
